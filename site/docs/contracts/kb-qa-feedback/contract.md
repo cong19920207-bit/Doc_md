@@ -3,7 +3,7 @@
 > 现行实现合同。给改赞/踩/刷新、空状态 chips、右侧对话排版的人与 AI 用。  
 > 交互需求以 [`../../design/kb-qa-feedback/PRD-知识问答-反馈与对话样式-v2.md`](../../design/kb-qa-feedback/PRD-知识问答-反馈与对话样式-v2.md) 为准；2026-10-03 用户另行批准的页面结构增量见 §6。
 > 多轮刷新/版本语义同时依据 [Phase1 v1.10](../../design/kb-qa-multdesign/PRD-知识问答多轮对话编排-Phase1-v1.10.md)；检索、消息事实与编排以 [`../kb-qa/contract.md`](../kb-qa/contract.md) 为准。提问人身份以 [`../kb-auth/contract.md`](../kb-auth/contract.md) 为准。\
-> v1 在 `design/kb-qa-feedback/history/`，不默认读。更新：2026-10-03。整合版本反馈、后台处理与当日样式；回归与收尾见 [专题进度](../../design/kb-qa-multdesign/steps-verified.md#2026-10-03-开发收尾与正式契约整合)。
+> v1 在 `design/kb-qa-feedback/history/`，不默认读。更新：2026-10-15。会话锁增量见 §4/§7；2026-10-03 整合版本反馈、后台处理与当日样式；回归与收尾见 [专题进度](../../design/kb-qa-multdesign/steps-verified.md#2026-10-03-开发收尾与正式契约整合)。
 
 ## 1. 怎么用
 
@@ -53,9 +53,11 @@
 
 **赞/踩**：空 / 赞 / 踩互斥，点另一键覆盖、再点当前键取消。浏览器先改当前查看版本的 `m.feedback` 并同步版本；`logWritten` 为真才POST。Runtime未写入或普通网络/服务失败时提示 `UNWRITTEN_HINT`，本地值不代表服务端已有记录；409 `feedback_not_allowed` 会回退原值。未保存回复在操作条及 handler 两处阻止反馈。
 
+反馈回包固定来源账号生命周期、会话、消息与执行版本。同会话后续发送/刷新不使旧版本反馈失效；迟到的拒绝仍只回退原执行，不能覆盖新版本的反馈或将刷新中的临时正文同步进旧版本。清空、隐藏、换账号或来源消息已被替换后，旧回包不得恢复内容或补发保存。
+
 **刷新**：不新增用户气泡；新 exec_id（兼容字段 round_id）与原 logical_round_id 走 `POST /api/kb/ask`。服务端使用首次提问的原文、L1消息id、前次执行、cut_seq和time_base快照，不信客户端 history/last_chunks。新回复只有完整保存并满足交付条件才采用；失败恢复原有效版。原版本、反馈、出处和回答过程保留可读，切换只影响查看。
 
-`state.busy` 时拒绝刷新且不发第二路；保存阻塞先补存，不重新生成。同会话跨端互斥、请求幂等、断流状态查询由 [主链路契约 §9](../kb-qa/contract.md#9-消息事实执行版本与保存) 定义。`conv.lastChunks` 只是兼容展示缓存，不能作为服务端事实。
+同会话执行/查询/结果未确认期间拒绝刷新且不发第二路；其他会话可发送/刷新，新建、切换不取消原生成。保存阻塞先补存，不重新生成。刷新结果和版本只更新原会话；查询超时保留占用并提供重查状态，不用未知提示替换既有版本。同会话跨端互斥、请求幂等、断流状态查询由 [主链路契约 §9](../kb-qa/contract.md#9-消息事实执行版本与保存) 定义。`conv.lastChunks` 只是兼容展示缓存，不能作为服务端事实。
 
 **复制**：toast「已复制回答」（现网 `copyText`）。
 
@@ -100,7 +102,7 @@
 3. **写库失败**：不得假装明细已有赞踩。
 4. **chips 双路径**：不要把空状态 heatmap 改成要「功能热度」勾选。
 5. **CHIP_FIXED 正文**：四条测题是产品指定全文，不要换成 VIP/拉新简单句。
-6. **生成中锁**：刷新与发送同一把 `state.busy`。
+6. **生成中锁**：刷新与发送共用目标会话的执行锁；后台执行结束不解锁别的会话，错误恢复草稿、重试保存及版本反馈回退均固定来源会话/执行。2026-10-15 用户确认覆盖旧全局锁规则。
 7. **不要**把明细 overlay 再挂回 H5 顶栏（入口已迁管理站）。
 
 ## 8. 回归锚点
@@ -115,6 +117,7 @@
 | `site/kb-api/tests/test_site_contract.py` | 允许 `qa-chip`；无旧全局 `#qaProcess` |
 | `site/feature-interaction/tests/kb-md.test.cjs` | 回答 Markdown 排版、部分流式文本、HTML/链接/图片转义、起始分隔线与注释内容保留 |
 | `site/feature-interaction/tests/qa-process.test.cjs` | 自动展开/收起、手动状态、阅读位置、版本恢复与文案转义 |
+| `site/feature-interaction/tests/qa-concurrency.test.cjs` | 会话锁、后台刷新与来源回退；F1 覆盖反馈挂起后发送/刷新、迟到 409，以及清空/隐藏/账号边界 |
 
 
 ## 9. 管理反馈列表与问题关联

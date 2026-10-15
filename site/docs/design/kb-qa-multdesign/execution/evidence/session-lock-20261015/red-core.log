@@ -1,0 +1,257 @@
+✖ AC01 navigation keeps the source stream alive and new conversation can send (10.981666ms)
+✖ AC02/03 parallel ownership, finish A then B (2.651167ms)
+✖ AC02/03 parallel ownership, finish B then A (1.7125ms)
+✖ AC04 repeated send and refresh share only their target conversation lock (2.069875ms)
+✖ AC05/07 background events preserve visible content, draft, scroll and banner (2.385875ms)
+✖ AC06 background rejection user_save_fail restores only source draft (2.263084ms)
+✖ AC06 background rejection save_blocked restores only source draft (2.386334ms)
+✖ AC06 background rejection conversation_busy restores only source draft (2.051459ms)
+✖ AC07 accepted in A cannot erase B request id used for unaccepted retry (2.660625ms)
+✔ AC08 background completion persists source and does not touch active updatedAt (3.928875ms)
+✖ AC09 stale history cannot replace a newly finished round (3.016416ms)
+✖ AC10/11 old list response cannot detach a running conversation (4.127916ms)
+✖ AC18 late create response cannot steal a later explicit selection (2.532375ms)
+✖ AC19 account change invalidates old stream effects (3.07375ms)
+✖ AC20 drafts are restored per conversation (1.905916ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 1
+ℹ fail 14
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 94.74175
+
+✖ failing tests:
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:86:1
+✖ AC01 navigation keeps the source stream alive and new conversation can send (10.981666ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  'A' !== 'B'
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:88:30)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'A',
+    expected: 'B',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:97:42
+✖ AC02/03 parallel ownership, finish A then B (2.651167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  1 !== 2
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:99:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:97:42
+✖ AC02/03 parallel ownership, finish B then A (1.7125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  1 !== 2
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:99:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:108:1
+✖ AC04 repeated send and refresh share only their target conversation lock (2.069875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  1 !== 2
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:112:61)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:115:1
+✖ AC05/07 background events preserve visible content, draft, scroll and banner (2.385875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  3 !== 2
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:119:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:124:73
+✖ AC06 background rejection user_save_fail restores only source draft (2.263084ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'B_ONLY unsent'
+  - 'A_ONLY rejected'
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:128:30)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'B_ONLY unsent',
+    expected: 'A_ONLY rejected',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:124:73
+✖ AC06 background rejection save_blocked restores only source draft (2.386334ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'B_ONLY unsent'
+  - 'A_ONLY rejected'
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:128:30)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'B_ONLY unsent',
+    expected: 'A_ONLY rejected',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:124:73
+✖ AC06 background rejection conversation_busy restores only source draft (2.051459ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'B_ONLY unsent'
+  - 'A_ONLY rejected'
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:128:30)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'B_ONLY unsent',
+    expected: 'A_ONLY rejected',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:131:1
+✖ AC07 accepted in A cannot erase B request id used for unaccepted retry (2.660625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'q-mv8xd3nj-1u9qtx'
+  - 'q-mv8xd3ni-p8yl33'
+              ^
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:136:42)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'q-mv8xd3nj-1u9qtx',
+    expected: 'q-mv8xd3ni-p8yl33',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:147:1
+✖ AC09 stale history cannot replace a newly finished round (3.016416ms)
+  TypeError: Cannot read properties of undefined (reading 'text')
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:150:113)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:153:1
+✖ AC10/11 old list response cannot detach a running conversation (4.127916ms)
+  TypeError [ERR_INVALID_STATE]: Invalid state: Controller is already closed
+      at ReadableStreamDefaultController.enqueue (node:internal/webstreams/readablestream:1158:13)
+      at stream.event (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:55:44)
+      at Object.done (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:80:60)
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:157:42)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'ERR_INVALID_STATE'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:160:1
+✖ AC18 late create response cannot steal a later explicit selection (2.532375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  'C' !== 'B'
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:162:78)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'C',
+    expected: 'B',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:165:1
+✖ AC19 account change invalidates old stream effects (3.07375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  1 !== 0
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:168:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:171:1
+✖ AC20 drafts are restored per conversation (1.905916ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  'A_ONLY draft' !== ''
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:172:85)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'A_ONLY draft',
+    expected: '',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

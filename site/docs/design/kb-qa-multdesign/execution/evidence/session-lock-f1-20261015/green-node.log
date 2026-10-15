@@ -1,0 +1,15 @@
+✔ F1 rejected feedback rolls back its original version across next_send (13.539959ms)
+✔ F1 rejected feedback rolls back its original version across refresh_pending_success (4.401167ms)
+✔ F1 rejected feedback rolls back its original version across refresh_pending_failure (3.327667ms)
+✔ F1 rejected feedback rolls back its original version across refresh_completed (4.673709ms)
+✔ F1 late feedback cannot revive content after clear (3.478ms)
+✔ F1 late feedback cannot revive content after hide (2.601459ms)
+✔ F1 late feedback cannot revive content after account (3.101875ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 86.784458

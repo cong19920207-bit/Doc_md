@@ -1,0 +1,13 @@
+{
+  "artifact_files_verified": {
+    "live": 1729,
+    "rollback": 1729
+  },
+  "changed": [
+    "feature-interaction/qa.css",
+    "feature-interaction/qa.js"
+  ],
+  "container_resource_hashes_match": true,
+  "record_links_exist": true,
+  "http_check_note": "unauthenticated static URL redirects to login; not used for resource hash verification"
+}

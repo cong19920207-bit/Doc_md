@@ -1,0 +1,5 @@
+{
+  "site/feature-interaction/qa.js": "f303aff2e49d1e6bd3564ebb8bfaac5d1ce58523c9caf7083e4e4669a1f1347f",
+  "site/feature-interaction/qa.css": "fc4b4e7c8b94fcd0c772bf8e233fbc11a4f7405a386d21b944e33c1260cfbf96",
+  "site/feature-interaction/tests/qa-concurrency.test.cjs": "7cec2bff1f7c974164287711db0066fa89dc7e8565420ca6bb0afd85429a54d7"
+}

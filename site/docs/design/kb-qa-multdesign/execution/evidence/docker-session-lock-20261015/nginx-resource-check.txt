@@ -1,0 +1,2 @@
+69cc7bca812f49662cdcd0f42c9189d057f10b742d21f7b50117d84e88982f2c  /usr/share/nginx/html/feature-interaction/qa.js
+fc4b4e7c8b94fcd0c772bf8e233fbc11a4f7405a386d21b944e33c1260cfbf96  /usr/share/nginx/html/feature-interaction/qa.css

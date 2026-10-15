@@ -1,0 +1,242 @@
+{
+  "captured_utc": "2026-10-15T03:48:23.469614+00:00",
+  "config_sha256": "c3ae11587f05b266f7c1b4a9be93fc6dc842ac1ceb7bc36e0d49e4af489e77cb",
+  "health": {
+    "qdrant_ready": true,
+    "config_ready": true,
+    "key_dashscope": "已配置",
+    "key_deepseek": "已配置",
+    "chunk_count": 346,
+    "index_ready": true,
+    "startup_error": ""
+  },
+  "test_conversations": [
+    {
+      "conv_id": "c-1a13da725e1-ec371984",
+      "runtime": {
+        "run_exec_id": null,
+        "run_until": null,
+        "save_block_exec_id": null,
+        "last_seq": 2
+      },
+      "round": {
+        "round_id": "r-mv8zt49b-hbwe24",
+        "conv_id": "c-1a13da725e1-ec371984",
+        "status": "gen_fail",
+        "exec_state": "failed",
+        "error_type": "exec_timeout",
+        "created_at": "2026-10-15 03:42:17.090000",
+        "updated_at": "2026-10-15 03:47:17.124000",
+        "answer_process": {
+          "state": "failed",
+          "steps": [
+            {
+              "id": "1",
+              "stage": "route",
+              "state": "error",
+              "title": "理解问题",
+              "details": [
+                "正在识别本轮问题的类型与上下文需求。"
+              ],
+              "sources": []
+            }
+          ],
+          "exec_id": "r-mv8zt49b-hbwe24",
+          "summary": "处理超时，本轮未完成",
+          "version": 1,
+          "document_count": 0
+        },
+        "llm_requests": {
+          "ver": "llm-requests-v1",
+          "domain": "production",
+          "coverage": "partial",
+          "identity": {
+            "conv_id": "c-1a13da725e1-ec371984",
+            "exec_id": "r-mv8zt49b-hbwe24",
+            "user_msg_id": "m-1a13da74e19-42500c03",
+            "logical_round_id": "lr-1a13da74e19-43cbe01c"
+          },
+          "requests": [
+            {
+              "ver": "llm-request-v1",
+              "stage": "router",
+              "state": "cancelled",
+              "usage": {
+                "input_tokens": null,
+                "total_tokens": null,
+                "output_tokens": null
+              },
+              "schema": "router-v3",
+              "shared": false,
+              "stream": false,
+              "details": {},
+              "step_id": "r-mv8zt49b-hbwe24:1",
+              "ended_at": "2026-10-15T03:47:17.093356+00:00",
+              "provider": "api.deepseek.com",
+              "relation": "execution_preparation",
+              "task_ids": [],
+              "elapsed_ms": 299957,
+              "error_code": "cancelled",
+              "request_id": "req-2daf2324aa8b45d4910d2f9f4811612e",
+              "started_at": "2026-10-15T03:42:17.137317+00:00",
+              "http_status": null,
+              "stream_done": false,
+              "usage_status": "unknown",
+              "prompt_sha256": "b20aad67b0fee798d8a0bf7aa6f840cc1d2f96a6f7fb189c7b6deabcd547c1f1",
+              "missing_reason": "cancelled",
+              "response_model": null,
+              "requested_model": "deepseek-flash",
+              "provider_request_id": null
+            }
+          ],
+          "persistence": "saved",
+          "stop_reason": "execution_stopped_before_terminal"
+        }
+      },
+      "messages": [
+        {
+          "id": "m-1a13da74e19-42500c03",
+          "conv_id": "c-1a13da725e1-ec371984",
+          "role": "user",
+          "content": "【会话锁验收A-20261015】请依据文档说明 VIP 保级、降级、到期处理、退款对财富值的影响，逐项列出触发条件和原文规则；缺失项明确标注未写，不推断。",
+          "round_id": "lr-1a13da74e19-43cbe01c",
+          "exec_id": "r-mv8zt49b-hbwe24",
+          "completeness": "complete"
+        },
+        {
+          "id": "m-1a13dabe1fc-ee2c6d98",
+          "conv_id": "c-1a13da725e1-ec371984",
+          "role": "assistant",
+          "content": "处理超时，本轮未完成。可重试。",
+          "round_id": "lr-1a13da74e19-43cbe01c",
+          "exec_id": "r-mv8zt49b-hbwe24",
+          "completeness": "error_notice"
+        }
+      ]
+    },
+    {
+      "conv_id": "c-1a13da767e9-e67014e5",
+      "runtime": {
+        "run_exec_id": null,
+        "run_until": null,
+        "save_block_exec_id": null,
+        "last_seq": 2
+      },
+      "round": {
+        "round_id": "r-mv8zt9nw-03n2e8",
+        "conv_id": "c-1a13da767e9-e67014e5",
+        "status": "gen_fail",
+        "exec_state": "failed",
+        "error_type": "exec_timeout",
+        "created_at": "2026-10-15 03:42:24.069000",
+        "updated_at": "2026-10-15 03:47:24.100000",
+        "answer_process": {
+          "state": "failed",
+          "steps": [
+            {
+              "id": "1",
+              "stage": "route",
+              "state": "error",
+              "title": "理解问题",
+              "details": [
+                "正在识别本轮问题的类型与上下文需求。"
+              ],
+              "sources": []
+            }
+          ],
+          "exec_id": "r-mv8zt9nw-03n2e8",
+          "summary": "处理超时，本轮未完成",
+          "version": 1,
+          "document_count": 0
+        },
+        "llm_requests": {
+          "ver": "llm-requests-v1",
+          "domain": "production",
+          "coverage": "partial",
+          "identity": {
+            "conv_id": "c-1a13da767e9-e67014e5",
+            "exec_id": "r-mv8zt9nw-03n2e8",
+            "user_msg_id": "m-1a13da76954-8fab0803",
+            "logical_round_id": "lr-1a13da76954-53e14c4e"
+          },
+          "requests": [
+            {
+              "ver": "llm-request-v1",
+              "stage": "router",
+              "state": "cancelled",
+              "usage": {
+                "input_tokens": null,
+                "total_tokens": null,
+                "output_tokens": null
+              },
+              "schema": "router-v3",
+              "shared": false,
+              "stream": false,
+              "details": {},
+              "step_id": "r-mv8zt9nw-03n2e8:1",
+              "ended_at": "2026-10-15T03:47:24.073192+00:00",
+              "provider": "api.deepseek.com",
+              "relation": "execution_preparation",
+              "task_ids": [],
+              "elapsed_ms": 299976,
+              "error_code": "cancelled",
+              "request_id": "req-2265f27482f8407189372bbb5dc56b22",
+              "started_at": "2026-10-15T03:42:24.098538+00:00",
+              "http_status": null,
+              "stream_done": false,
+              "usage_status": "unknown",
+              "prompt_sha256": "b20aad67b0fee798d8a0bf7aa6f840cc1d2f96a6f7fb189c7b6deabcd547c1f1",
+              "missing_reason": "cancelled",
+              "response_model": null,
+              "requested_model": "deepseek-flash",
+              "provider_request_id": null
+            }
+          ],
+          "persistence": "saved",
+          "stop_reason": "execution_stopped_before_terminal"
+        }
+      },
+      "messages": [
+        {
+          "id": "m-1a13da76954-8fab0803",
+          "conv_id": "c-1a13da767e9-e67014e5",
+          "role": "user",
+          "content": "【会话锁验收B-20261015】请依据文档说明用户头像、昵称、签名的修改限制与审核规则，逐项给出原文依据；文档未写的不要补充。",
+          "round_id": "lr-1a13da76954-53e14c4e",
+          "exec_id": "r-mv8zt9nw-03n2e8",
+          "completeness": "complete"
+        },
+        {
+          "id": "m-1a13dabfd3d-a03689df",
+          "conv_id": "c-1a13da767e9-e67014e5",
+          "role": "assistant",
+          "content": "处理超时，本轮未完成。可重试。",
+          "round_id": "lr-1a13da76954-53e14c4e",
+          "exec_id": "r-mv8zt9nw-03n2e8",
+          "completeness": "error_notice"
+        }
+      ]
+    },
+    {
+      "conv_id": "c-1a13da7e58b-5fe9d946",
+      "runtime": {
+        "run_exec_id": null,
+        "run_until": null,
+        "save_block_exec_id": null,
+        "last_seq": 0
+      },
+      "round": {
+        "round_id": null,
+        "conv_id": null,
+        "status": null,
+        "exec_state": null,
+        "error_type": null,
+        "created_at": null,
+        "updated_at": null,
+        "answer_process": null,
+        "llm_requests": null
+      },
+      "messages": []
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+/hayyo-docs-web healthy
+/hayyo-docs-kb-api healthy
+/hayyo-docs-mysql healthy

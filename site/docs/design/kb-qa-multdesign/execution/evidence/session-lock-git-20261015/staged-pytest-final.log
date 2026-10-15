@@ -1,0 +1,60 @@
+........................................................................ [ 40%]
+........................................................................ [ 81%]
+.............................F..F                                        [100%]
+=================================== FAILURES ===================================
+____________________________ test_v3_prd_untouched _____________________________
+
+    def test_v3_prd_untouched():
+>       text = V3.read_text(encoding="utf-8")
+
+tests/test_feedback.py:94:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py:1256: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py:1242: in open
+    return io.open(self, mode, buffering, encoding, errors, newline,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = PosixPath('/private/tmp/hayyo-scoped-commit/checktree/site/docs/design/kb-qa/PRD-知识问答-v3.md')
+name = '/private/tmp/hayyo-scoped-commit/checktree/site/docs/design/kb-qa/PRD-知识问答-v3.md'
+flags = 16777216, mode = 438
+
+    def _opener(self, name, flags, mode=0o666):
+        # A stub for the opener argument to built-in open()
+>       return self._accessor.open(self, flags, mode)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/hayyo-scoped-commit/checktree/site/docs/design/kb-qa/PRD-知识问答-v3.md'
+
+/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py:1110: FileNotFoundError
+___________________ test_compose_bind_localhost_and_no_3306 ____________________
+
+    def test_compose_bind_localhost_and_no_3306():
+>       text = (ROOT / "site" / "docker-compose.yml").read_text(encoding="utf-8")
+
+tests/test_site_contract.py:34:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py:1256: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py:1242: in open
+    return io.open(self, mode, buffering, encoding, errors, newline,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = PosixPath('/private/tmp/hayyo-scoped-commit/checktree/site/docker-compose.yml')
+name = '/private/tmp/hayyo-scoped-commit/checktree/site/docker-compose.yml'
+flags = 16777216, mode = 438
+
+    def _opener(self, name, flags, mode=0o666):
+        # A stub for the opener argument to built-in open()
+>       return self._accessor.open(self, flags, mode)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/hayyo-scoped-commit/checktree/site/docker-compose.yml'
+
+/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/pathlib.py:1110: FileNotFoundError
+=============================== warnings summary ===============================
+../../../../../../Users/umark/Desktop/lxm-tm/Doc_md/site/kb-api/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35
+  /Users/umark/Desktop/lxm-tm/Doc_md/site/kb-api/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_feedback.py::test_v3_prd_untouched - FileNotFoundError: [Er...
+FAILED tests/test_site_contract.py::test_compose_bind_localhost_and_no_3306
+2 failed, 175 passed, 1 warning in 1.94s

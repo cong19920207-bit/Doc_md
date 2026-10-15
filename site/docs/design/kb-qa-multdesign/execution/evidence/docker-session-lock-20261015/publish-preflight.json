@@ -1,0 +1,12 @@
+{
+  "files": 1729,
+  "features": 25,
+  "changed": [
+    "feature-interaction/qa.css",
+    "feature-interaction/qa.js"
+  ],
+  "unchanged_file_hashes": 1727,
+  "backup_complete_and_verified": true,
+  "preexisting_live_dataless_files": 1537,
+  "method": "rebuild from complete source with exact frozen hash match for all unchanged files"
+}

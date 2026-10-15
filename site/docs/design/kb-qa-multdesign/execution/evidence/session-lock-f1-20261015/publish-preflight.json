@@ -1,0 +1,11 @@
+{
+  "files": 1729,
+  "changed": [
+    "feature-interaction/qa.js"
+  ],
+  "unchanged_file_hashes": 1728,
+  "old_js_sha256": "69cc7bca812f49662cdcd0f42c9189d057f10b742d21f7b50117d84e88982f2c",
+  "new_js_sha256": "f303aff2e49d1e6bd3564ebb8bfaac5d1ce58523c9caf7083e4e4669a1f1347f",
+  "stage_verified": true,
+  "backup_strategy": "move fully verified old directory intact before replacing mount"
+}

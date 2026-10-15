@@ -1,0 +1,79 @@
+✔ AC01 navigation keeps the source stream alive and new conversation can send (27.68775ms)
+✔ AC02/03 parallel ownership, finish A then B (4.502167ms)
+✔ AC02/03 parallel ownership, finish B then A (4.933125ms)
+✔ AC04 repeated send and refresh share only their target conversation lock (4.421125ms)
+✔ AC05/07 background events preserve visible content, draft, scroll and banner (6.086542ms)
+✔ AC06 background rejection user_save_fail restores only source draft (5.0115ms)
+✔ AC06 background rejection save_blocked restores only source draft (4.173083ms)
+✔ AC06 background rejection conversation_busy restores only source draft (3.279917ms)
+✔ AC07 accepted in A cannot erase B request id used for unaccepted retry (7.823625ms)
+✔ AC08 background completion persists source and does not touch active updatedAt (4.155541ms)
+✔ AC09 stale history cannot replace a newly finished round (2.931625ms)
+✔ AC10/11 old list response cannot detach a running conversation (5.533ms)
+✔ AC18 late create response cannot steal a later explicit selection (4.532208ms)
+✔ AC19 account change invalidates old stream effects (8.5635ms)
+✔ AC20 drafts are restored per conversation (5.996583ms)
+✔ AC12 background refresh adopts own version (7.441833ms)
+✔ AC12 background refresh retains previous version (6.928791ms)
+✔ AC13 retry-save is local, prevents double submit and ignores late cleared response (7.871125ms)
+✖ AC14 reconnect queries source exec and recovers source chunks without rendering active B (4.310458ms)
+✔ AC15 polling exhaustion retains source lock and recheck uses same execution (71.971541ms)
+✖ AC15 refresh recovered after polling exhaustion still adopts version exactly once (61.369791ms)
+✔ AC16/17 mutations target only idle conversation and wait for in-flight PUT (2.901791ms)
+✔ AC16 failed delete/clear preserves messages and other conversation continues (2.613ms)
+✔ AC17 unknown PUT result blocks clear and stale history cannot revive hidden content (3.892167ms)
+✔ AC21 rejected new question observes old run without attaching old answer to new question (2.969875ms)
+✖ AC21 refresh rejected by remote run restores prior answer while observation continues (2.434125ms)
+✔ AC03 mismatched IDs and events after terminal cannot change answer (1.525292ms)
+✔ AC18 two creates returning out of order preserve latest creation intent (1.705292ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 25
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 329.213542
+
+✖ failing tests:
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:200:1
+✖ AC14 reconnect queries source exec and recovers source chunks without rendering active B (4.310458ms)
+  TypeError: Cannot read properties of undefined (reading 'chunk_id')
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:205:107)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:219:1
+✖ AC15 refresh recovered after polling exhaustion still adopts version exactly once (61.369791ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  1 !== 2
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:225:44)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:262:1
+✖ AC21 refresh rejected by remote run restores prior answer while observation continues (2.434125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  '' !== 'A_ONLY old'
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:266:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: 'A_ONLY old',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

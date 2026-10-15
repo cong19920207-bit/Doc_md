@@ -1,0 +1,43 @@
+{
+  "environment": "local Docker; real configured DeepSeek; no model fixture",
+  "capturedAt": "2026-10-15T05:36:50.789Z",
+  "conversations": {
+    "A": {
+      "id": "c-1a13e0ecaa0-cabdf167",
+      "text": "【并发复验A-20261015】VIP 财富值如何计算？请只按现行文档简要回答，并给出处。\nHayyo\n知识问答\n›\n回答过程\n已完成\n参考 7 份文档\n\nVIP 财富值计算方式（现行文档）：\n\n计量单位为财富值，来源为：商店充值、币商以及后续第三方充值得到的金币；运营后台加币且操作类型为「对掉单的用户补单」。比例 200 金币 = 1 财富值。其它得金币方式不加财富值（含非上述类型的后台加币、系统返币）。后台扣币不减财富值。达到最高等级保级线后财富值停在保级线，不再提升。（vip.logic-wealth）\n总流程同口径：商店充值、币商或补单类加币按 200 金币 = 1 财富值计入 VIP。（vip.flow-main）\n退款：按 200 退款金币 = 3 财富值扣除。（vip.logic-cycle）\n\n出处：vip.logic-wealth、vip.flow-main、vip.logic-cycle。\n\n查看出处 · 16\n‹\n2/2\n›",
+      "input": {
+        "disabled": false,
+        "value": ""
+      },
+      "status": "【并发复验A-20261015】VI\n删除"
+    },
+    "B": {
+      "id": "c-1a13e0ece83-6bc58e23",
+      "text": "【并发复验B-20261015】用户头像和昵称的修改限制是什么？请只按现行文档简要回答，并给出处。\nHayyo\n知识问答\n›\n回答过程\n已完成\n参考 6 份文档\n\n现行文档中，用户头像和昵称的修改限制如下：\n\n头像：资料编辑页可选系统头像 12 个（新注册未改头像默认第一个）；自定义头像须相册/相机权限，选图或拍照后裁剪，自定义上传尽量压到 1M；鉴黄违规 toast「很抱歉，您上传的照片违规，请重新上传！」，成功「保存成功！」。VIP2 及以上可走动态 GIF（权益判断见用户 VIP）。出处：profile.page-edit。\n昵称：昵称页最多 24 字、不换行；默认昵称前缀 player，最长 24 字符。昵称/简介为空或全空格 toast「输入的信息不能为空」；含敏感词 toast「不可使用敏感词！」；无敏感词 toast「资料保存成功！」并返回；未变更则保存置灰。出处：profile.logic-gender、profile.page-edit。\n后台重置：后台 Reset 可将头像重置为系统头像、昵称为 player+{XID}、个签置空，须选重置理由。出处：admin.users-list。\n停用期：账号停用 30 天内个人信息匿名化，昵称变默认、头像变随机默认头像。出处：profile.logic-delete。\n\n补充：编辑页点性别 toast「性别不支持修改」，性别选后不可改（profile.logic-gender）。头像框排序与时长配置不在 profile 本文展开（profile.admin-impact）。\n\n查看出处 · 16\n‹\n2/2\n›",
+      "input": {
+        "disabled": false,
+        "value": ""
+      },
+      "status": "【并发复验B-20261015】用户\n删除"
+    },
+    "C": {
+      "id": "c-1a13e0ef709-0688b482",
+      "text": "",
+      "input": {
+        "disabled": false,
+        "value": "并发复验C草稿：仅留在C，不发送。"
+      },
+      "status": "新对话\n删除"
+    },
+    "D": {
+      "id": "c-1a13e0f9bcf-51f72b4d",
+      "text": "",
+      "input": {
+        "disabled": false,
+        "value": "并发复验D草稿：A/B后台生成时新建，不发送。"
+      },
+      "status": "新对话\n删除"
+    }
+  },
+  "errors": []
+}

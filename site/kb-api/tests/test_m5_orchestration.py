@@ -1492,6 +1492,57 @@ async def _drain_tasks():
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("detach", [False, True])
+async def test_session_parallel_runs_keep_message_and_status_ownership(env, monkeypatch, detach):
+    """Independent streams, reverse completion, and a closed subscription keep source ownership."""
+    from session_lock_browser_server import ControlledPipeline
+
+    pipe = ControlledPipeline()
+    monkeypatch.setattr(main, "pipeline", pipe)
+    client, msgs, convs = env["client"], env["msgs"], env["convs"]
+    ca, cb = _new_conv(client), _new_conv(client)
+    req = _req(client)
+    streams = {}
+    for cid, marker, eid in [(ca, "A_ONLY", "session-a"), (cb, "B_ONLY", "session-b")]:
+        gen = main._ask_events(req, {"conversation_id": cid, "query": marker,
+                                    "client_request_id": marker, "round_id": eid})
+        while True:
+            event, data = _decode(await gen.__anext__())
+            if event == "token":
+                assert data["text"] == marker + " partial "
+                break
+        streams[marker] = gen
+    if detach:
+        await streams["A_ONLY"].aclose()
+    pipe.finish("A_ONLY", "A_ONLY final")
+    if not detach:
+        events = [_decode(c) async for c in streams["A_ONLY"]]
+        assert events[-1][0] == "done"
+    else:
+        # Wait on A's actual task without waiting for the still-blocked B task.
+        import asyncio
+        for _ in range(100):
+            if (await main.exec_status("session-a", req))["terminal"]:
+                break
+            await asyncio.sleep(0)
+    assert convs.acquire_run(cb, "must-not-acquire") == ("busy", "session-b")
+    pipe.finish("B_ONLY", "B_ONLY final")
+    assert [_decode(c) async for c in streams["B_ONLY"]][-1][0] == "done"
+    await _drain_tasks()
+    for cid, marker, eid in [(ca, "A_ONLY", "session-a"), (cb, "B_ONLY", "session-b")]:
+        rows = msgs.effective_messages(cid)
+        assert [r["role"] for r in rows] == ["user", "assistant"]
+        assert [r["content"] for r in rows] == [marker, marker + " partial " + marker + " final"]
+        assert all(r["conv_id"] == cid and r["exec_id"] == eid for r in rows)
+        assert rows[0]["round_id"] == rows[1]["round_id"]
+        got = await main.exec_status(eid, req)
+        assert got["conversation_id"] == cid and got["terminal"] is True
+        assert got["c_gen"][0]["chunk_id"] == marker + "_chunk"
+        assert got["process"]["exec_id"] == eid
+        assert pipe.generated[marker] == 1
+
+
+@pytest.mark.anyio
 async def test_q10_at29_close_page_server_completes_and_reopen_reads_only(env):
     """AT-29：生成中关闭页面 → 服务端照常完成并保存；重开后状态接口只读结果，不再调用模型。"""
     import asyncio

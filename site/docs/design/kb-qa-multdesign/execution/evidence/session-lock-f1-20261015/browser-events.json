@@ -1,0 +1,60 @@
+[
+  {
+    "event": "A sent",
+    "time": "2026-10-15T05:35:20.146Z",
+    "convId": "c-1a13e0ecaa0-cabdf167",
+    "inputDisabled": true
+  },
+  {
+    "event": "B sent after A completed",
+    "time": "2026-10-15T05:35:29.968Z",
+    "convId": "c-1a13e0ece83-6bc58e23",
+    "Astatus": "【并发复验A-20261015】VI\n删除"
+  },
+  {
+    "event": "switched back A",
+    "time": "2026-10-15T05:35:30.452Z",
+    "inputDisabled": false,
+    "text": "【并发复验A-20261015】VIP 财富值如何计算？请只按现行文档简要回答，并给出处。\nHayyo\n知识问答\n›\n回答过程\n已完成\n参考 7 份文档\n\nVIP 财富值计算方式（现行文档）：\n\n计量单位为财富值，比例 200 金币 = 1 财富值。\n计入来源：商店充值、币商、后续第三方充值得到的金币；运营后台加币且操作类型为「对掉单的用户补单」。\n其它得金币方式不加财富值（含非上述类型的后台加币、系统返币）；后台扣币不减财富值。\n达到最高等级保级线后财富值停在保级线，不再提升。\n退款：按 200 退款金币 = 3 财富值扣除。\n\n出处：vip.logic-wealth（财富值与周期）、vip.flow-main（总流程）、vip.logic-cycle（升级、保级、降级、退款）。\n\n补充：各等级财富档位数字原文未给出，vip.scope 明确「不覆盖后台 VIP 池字段表、财富值档位数字（原文未给出各等级财富表，不编造）」。\n\n查看出处 · 16"
+  },
+  {
+    "event": "C created with unsent draft",
+    "time": "2026-10-15T05:35:31.027Z",
+    "convId": "c-1a13e0ef709-0688b482",
+    "list": "今天\n新对话\n删除\n【并发复验B-20261015】用户\n生成中\n删除\n【并发复验A-20261015】VI\n删除\n【会话锁验收A-20261015】请\n删除\n【会话锁验收B-20261015】请\n删除\n关于发放券，排序顺序是什么\n删除\n26年5月的时候，拉新是什么业务？\n删除\n拉新团团推出团队后，24小时内不可加\n删除\n币商 有哪些现行规则？\n删除\n我应该如何咨询问题？\n删除\n非 VIP 在语聊房 Game Ce\n删除\n先确认这笔交易属于哪种方式，再判断它\n删除\n手机号注册国家\n删除\n币商用链接支付帮朋友充金币：付款人能\n删除\nVIP 财富值如何计算？请简要说明充\n删除\n充值 有哪些现行规则？\n删除\n如果说用户首次注册，那多久可绑定其他\n删除",
+    "input": {
+      "disabled": false,
+      "value": "并发复验C草稿：仅留在C，不发送。"
+    }
+  },
+  {
+    "event": "A refresh started",
+    "time": "2026-10-15T05:36:11.412Z",
+    "Astatus": "【并发复验A-20261015】VI\n生成中\n删除"
+  },
+  {
+    "event": "B refresh started while A refresh running",
+    "time": "2026-10-15T05:36:12.252Z",
+    "Astatus": "【并发复验A-20261015】VI\n生成中\n删除",
+    "Bstatus": "【并发复验B-20261015】用户\n生成中\n删除"
+  },
+  {
+    "event": "C draft during parallel refresh",
+    "time": "2026-10-15T05:36:12.692Z",
+    "input": {
+      "disabled": false,
+      "value": "并发复验C草稿：仅留在C，不发送。"
+    }
+  },
+  {
+    "event": "D created during parallel refresh",
+    "time": "2026-10-15T05:36:13.252Z",
+    "convId": "c-1a13e0f9bcf-51f72b4d",
+    "Astatus": "【并发复验A-20261015】VI\n生成中\n删除",
+    "Bstatus": "【并发复验B-20261015】用户\n生成中\n删除",
+    "input": {
+      "disabled": false,
+      "value": "并发复验D草稿：A/B后台生成时新建，不发送。"
+    }
+  }
+]

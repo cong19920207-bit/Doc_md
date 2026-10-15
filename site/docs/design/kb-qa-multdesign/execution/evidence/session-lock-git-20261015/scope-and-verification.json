@@ -1,0 +1,37 @@
+{
+  "parent": "6a0b41be61faf54ed66e372bd4017c2eadbda841",
+  "scope": "session-scoped generation locks and F1 only",
+  "partial_staged_files": [
+    "site/docs/contracts/kb-qa-feedback/contract.md",
+    "site/docs/contracts/kb-qa/contract.md",
+    "site/docs/design/kb-qa-multdesign/INDEX.md",
+    "site/feature-interaction/qa.css",
+    "site/feature-interaction/qa.js",
+    "site/kb-api/tests/test_m5_orchestration.py"
+  ],
+  "candidate_source_sha256": {
+    "site/feature-interaction/qa.js": "8f5dc2ea914eee6a4427fa51813889b89f30db1d4c68f2d0bc0259a1dfcc7fe3",
+    "site/feature-interaction/qa.css": "dcf81a98d08f885d8d8076231d708b6a4ad8833c3075e678f165b5f1a40795f7",
+    "site/kb-api/tests/test_m5_orchestration.py": "5f027d2698bd4814a189f976c651c3732555a7130e5a1ba9b244d899b9665ca4",
+    "site/docs/design/kb-qa-multdesign/INDEX.md": "984f4af8348ed0818086c805398d2134245e6e90c78374ebfb5fb3dcf1725d0c",
+    "site/docs/contracts/kb-qa-feedback/contract.md": "361fc85a375cf12afa9c9aec5240ba21399e5df8525039f0c4bb2ee35336525c",
+    "site/docs/contracts/kb-qa/contract.md": "c78841eb8b0bd7f3478098ec4786f668aed022877f6889430d9d3f65a300d326"
+  },
+  "validation": {
+    "frontend": {
+      "passed": 58,
+      "includes_new_concurrency_and_F1": 44,
+      "prior_uncommitted_auth_tests_excluded": 8
+    },
+    "backend": {
+      "passed_initial": 175,
+      "fixture_setup_failures": 2,
+      "fixture_setup_recheck_passed": 2,
+      "total_passed_after_fixture_completion": 177
+    },
+    "syntax_check": "PASS"
+  },
+  "working_tree_implementation_untouched": true,
+  "deployment_unchanged_this_turn": true,
+  "note": "HEAD + scoped blobs checked in a temporary tree; current Docker/workspace includes other pre-existing uncommitted changes and has separate 66-test evidence."
+}

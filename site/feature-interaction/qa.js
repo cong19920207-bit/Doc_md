@@ -119,9 +119,10 @@
   const state = {
     conversations: [emptyConv()],
     activeId: null,
-    busy: false,
-    stage: "",
-    pendingRequest: null,
+    sessionEpoch: 0,
+    listEpoch: 0,
+    listRequest: 0,
+    navigation: 0,
     convNextOffset: null,
     persistError: false,
     health: null,
@@ -129,6 +130,89 @@
     me: null
   };
   if (!state.activeId) state.activeId = state.conversations[0].id;
+
+  // 运行/草稿属于会话；它们不进入兼容 payload，也不因导航而终止。
+  const conversationUi = new Map();
+  function uiFor(id) {
+    if (!conversationUi.has(id)) conversationUi.set(id, {
+      draft: "", failedDraft: "", banner: "", pendingRequest: null, run: null,
+      mutationEpoch: 0, mutating: false, retrying: false,
+      writeTail: Promise.resolve(), writeUnknown: false
+    });
+    return conversationUi.get(id);
+  }
+  function isBusy(id) {
+    const ui = conversationUi.get(id == null ? state.activeId : id);
+    return Boolean(ui && ui.run);
+  }
+  function hasRunning() {
+    return Array.from(conversationUi.values()).some(function (ui) { return ui.run || ui.mutating || ui.retrying; });
+  }
+  function source(conv) {
+    return { conv: conv, convId: conv.id, accountId: state.me && state.me.id,
+      sessionEpoch: state.sessionEpoch, mutationEpoch: uiFor(conv.id).mutationEpoch };
+  }
+  function sourcePresent(ctx) {
+    return ctx.sessionEpoch === state.sessionEpoch && ctx.accountId === (state.me && state.me.id) &&
+      state.conversations.indexOf(ctx.conv) >= 0;
+  }
+  function sourceValid(ctx) {
+    return sourcePresent(ctx) && uiFor(ctx.convId).mutationEpoch === ctx.mutationEpoch;
+  }
+  function isCurrentRun(run) {
+    return sourceValid(run) && uiFor(run.convId).run === run;
+  }
+  function invalidateSession() {
+    state.sessionEpoch += 1;
+    state.listEpoch += 1;
+    conversationUi.clear();
+    if (els.input) els.input.value = "";
+  }
+  function touch(conv) {
+    uiFor(conv.id).mutationEpoch += 1;
+    conv.historyRequest = (conv.historyRequest || 0) + 1;
+    state.listEpoch += 1;
+  }
+  function startRun(conv, execId, targetId, opType, requestId) {
+    touch(conv);
+    const run = Object.assign(source(conv), { execId: execId, targetId: targetId,
+      opType: opType, clientRequestId: requestId, phase: "running", terminal: false });
+    uiFor(conv.id).run = run;
+    return run;
+  }
+  function finishRun(run) {
+    if (!isCurrentRun(run) || run.phase === "unknown") return;
+    if (run.finalize && !run.finalized) { run.finalized = true; run.finalize(); }
+    uiFor(run.convId).run = null;
+    run.conv.updatedAt = Date.now();
+    persist(run.conv);
+    renderConversation(run.convId);
+    renderList();
+  }
+  function renderConversation(id) {
+    if (state.activeId === id) render();
+  }
+  function rememberDraft() {
+    if (els.input && active()) uiFor(state.activeId).draft = els.input.value;
+  }
+  function selectConversation(conv) {
+    state.activeId = conv.id;
+    if (els.input) els.input.value = uiFor(conv.id).draft;
+    render();
+  }
+  function restoreDraft(conv, text) {
+    const ui = uiFor(conv.id);
+    if (!ui.draft) ui.draft = text || "";
+    else if (ui.draft !== text) ui.failedDraft = text || "";
+    if (state.activeId === conv.id && els.input) {
+      els.input.value = ui.draft;
+      autosizeInput();
+    }
+  }
+  function notifyConversation(conv, text) {
+    uiFor(conv.id).banner = text;
+    if (state.activeId === conv.id) { setBanner(text, conv); toast(text); }
+  }
 
   const els = {
     list: document.getElementById("qaConvList"),
@@ -215,9 +299,13 @@
   }
 
   async function refreshMe() {
+    const epoch = state.sessionEpoch;
     try {
       const res = await fetch(API + "/auth/me", { credentials: "same-origin" });
-      state.me = res.ok ? await res.json() : null;
+      const me = res.ok ? await res.json() : null;
+      if (epoch !== state.sessionEpoch) return;
+      if (state.me && me && state.me.id !== me.id) invalidateSession();
+      state.me = me;
     } catch (e) {
       state.me = null;
     }
@@ -226,7 +314,8 @@
       return;
     }
     renderAccount();
-    if (!state.busy) await loadCloud();
+    if (!hasRunning()) await loadCloud();
+    else await loadAnswerHistory(active());
     render();
   }
 
@@ -236,25 +325,33 @@
 
   async function saveCloud(conv) {
     if (!state.me || !conv || !conv.id) return;
-    try {
-      await fetch(API + "/conversations/" + encodeURIComponent(conv.id), {
+    const ui = uiFor(conv.id);
+    if (ui.mutating) return;
+    const ctx = source(conv);
+    const body = JSON.stringify({
+      title: conv.title, titleLocked: conv.titleLocked,
+      messages: (conv.messages || []).filter(function (m) { return !m.pending; }),
+      lastChunks: conv.lastChunks || [], citationsOpen: conv.citationsOpen || {}
+    });
+    ui.writeTail = ui.writeTail.then(async function () {
+      if (!sourceValid(ctx) || ui.mutating) return;
+      try {
+        const res = await fetch(API + "/conversations/" + encodeURIComponent(conv.id), {
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: conv.title,
-          titleLocked: conv.titleLocked,
-          messages: (conv.messages || []).filter(function (m) { return !m.pending; }),
-          lastChunks: conv.lastChunks || [],
-          citationsOpen: conv.citationsOpen || {}
-        })
-      });
-    } catch (e) {}
+        body: body
+        });
+        // 网络结果未知时，不能让随后清空越过仍可能在途的旧写入。
+        if (!res.ok && res.status >= 500) ui.writeUnknown = true;
+      } catch (e) { ui.writeUnknown = true; }
+    });
+    return ui.writeTail;
   }
 
   async function loadAnswerHistory(conv) {
-    if (!conv || !state.me || state.busy) return;
-    const accountId = state.me.id;
+    if (!conv || !state.me || isBusy(conv.id) || conv.saveBlockedExecId || uiFor(conv.id).mutating || uiFor(conv.id).retrying) return;
+    const ctx = source(conv);
     const requestNo = (conv.historyRequest || 0) + 1;
     conv.historyRequest = requestNo;
     try {
@@ -263,8 +360,8 @@
       });
       if (!res.ok) return;
       const data = await res.json();
-      if (!state.me || state.me.id !== accountId || state.busy || conv.historyRequest !== requestNo ||
-          state.conversations.indexOf(conv) < 0) return;
+      if (!sourceValid(ctx) || isBusy(conv.id) || conv.saveBlockedExecId ||
+          uiFor(conv.id).mutating || uiFor(conv.id).retrying || conv.historyRequest !== requestNo) return;
       if (data.authoritative && Array.isArray(data.messages)) {
         conv.messages = data.messages;
         const last = conv.messages.slice().reverse().find(function (m) { return m.role !== "user"; });
@@ -277,10 +374,12 @@
 
   async function loadCloud() {
     if (!state.me) return;
+    const epoch = state.sessionEpoch, local = state.listEpoch, requestNo = ++state.listRequest;
     try {
       const res = await fetch(API + "/conversations", { credentials: "same-origin" });
       if (!res.ok) return;
       const data = await res.json();
+      if (epoch !== state.sessionEpoch || local !== state.listEpoch || requestNo !== state.listRequest || hasRunning()) return;
       state.convNextOffset = data.next_offset == null ? null : data.next_offset;
       let items = (data.items || []).map(sanitizeConv);
       if (!items.length) {
@@ -293,9 +392,19 @@
         if (created.ok) items = [sanitizeConv(await created.json())];
       }
       if (!items.length) return;
+      if (epoch !== state.sessionEpoch || local !== state.listEpoch || hasRunning()) return;
+      // 复用会话对象及本地未保存结果，异步回调不能写入脱离列表的副本。
+      items = items.map(function (item) {
+        const existing = state.conversations.find(function (c) { return c.id === item.id; });
+        if (!existing) return item;
+        if (!existing.saveBlockedExecId) Object.assign(existing, item);
+        return existing;
+      });
+      rememberDraft();
       state.conversations = items;
+      state.listEpoch += 1;
       if (!items.some(function (c) { return c.id === state.activeId; })) {
-        state.activeId = items[0].id;
+        selectConversation(items[0]);
       }
       await loadAnswerHistory(active());
     } catch (e) {}
@@ -304,6 +413,7 @@
   // 会话列表按页加载，不设数量上限
   async function loadMoreConvs() {
     if (!state.me || state.convNextOffset == null) return;
+    const epoch = state.sessionEpoch, local = state.listEpoch, requestNo = state.listRequest;
     try {
       const res = await fetch(API + "/conversations?offset=" + encodeURIComponent(state.convNextOffset), {
         credentials: "same-origin"
@@ -311,6 +421,7 @@
       if (!res.ok) return;
       const data = await res.json();
       const known = {};
+      if (epoch !== state.sessionEpoch || local !== state.listEpoch || requestNo !== state.listRequest) return;
       state.conversations.forEach(function (c) { known[c.id] = true; });
       (data.items || []).map(sanitizeConv).forEach(function (c) {
         if (!known[c.id]) state.conversations.push(c);
@@ -320,9 +431,9 @@
     } catch (e) {}
   }
 
-  function persist() {
+  function persist(conv) {
     if (state.me) {
-      saveCloud(active());
+      if (conv) saveCloud(conv);
       return true;
     }
     const payload = {
@@ -350,7 +461,10 @@
     }
   }
 
-  function setBanner(text) {
+  function setBanner(text, conv) {
+    conv = conv || active();
+    if (conv) uiFor(conv.id).banner = text;
+    if (conv && state.activeId !== conv.id) return;
     if (!els.banner) return;
     if (!text) {
       els.banner.hidden = true;
@@ -681,6 +795,8 @@
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     els.list.innerHTML = list.map(function (c) {
+      const run = uiFor(c.id).run;
+      const runLabel = run ? (run.phase === "unknown" ? "结果待确认" : (run.phase === "polling" ? "查询中" : "生成中")) : "";
       const group = c.updatedAt >= today.getTime() ? "今天" : "更早";
       const heading = group !== lastGroup ? '<h3 class="qa-conv-group">' + group + '</h3>' : '';
       lastGroup = group;
@@ -688,7 +804,8 @@
         heading +
         '<div class="qa-conv-item' + (c.id === state.activeId ? " active" : "") + '" data-conv="' + escapeHtml(c.id) + '">' +
           '<button class="qa-conv-select" type="button" aria-current="' + (c.id === state.activeId ? 'true' : 'false') + '" title="' + escapeHtml(c.title) + '"><span class="qa-conv-symbol" aria-hidden="true">' + window.HayyoIcons.svg("thread") + '</span><span class="qa-conv-title">' + escapeHtml(c.title) + '</span></button>' +
-          '<button class="qa-conv-del" type="button" aria-label="删除对话：' + escapeHtml(c.title) + '" data-del="' + escapeHtml(c.id) + '">删除</button>' +
+          (runLabel ? '<span class="qa-conv-status" role="status">' + runLabel + '</span>' : '') +
+          '<button class="qa-conv-del" type="button"' + (run || uiFor(c.id).mutating ? ' disabled' : '') + ' aria-label="删除对话：' + escapeHtml(c.title) + '" data-del="' + escapeHtml(c.id) + '">删除</button>' +
         "</div>"
       );
     }).join("") + (state.convNextOffset != null
@@ -699,7 +816,8 @@
   function renderMessages() {
     if (!els.messages) return;
     const conv = active();
-    const isEmpty = !conv.messages.length && !conv.saveBlockedExecId;
+    const isEmpty = !conv.messages.length && !conv.saveBlockedExecId &&
+      !(uiFor(conv.id).run && uiFor(conv.id).run.phase === "unknown");
     els.workspace.classList.toggle("is-empty", isEmpty);
     els.messages.hidden = isEmpty;
     if (els.welcome) els.welcome.hidden = !isEmpty;
@@ -727,6 +845,15 @@
         "</div></div>");
     }
     if (stick) els.messages.scrollTop = els.messages.scrollHeight;
+    const ui = uiFor(conv.id);
+    if (ui.run && ui.run.phase === "unknown") {
+      els.messages.insertAdjacentHTML("beforeend", '<div class="qa-recovery">本轮结果暂未确认。' +
+        '<button type="button" class="kb-btn" data-qa-recheck>重查状态</button></div>');
+    }
+    if (ui.failedDraft) {
+      els.messages.insertAdjacentHTML("beforeend", '<div class="qa-recovery">此前未提交的原文已保留。' +
+        '<button type="button" class="kb-btn" data-qa-restore-draft>恢复原文</button></div>');
+    }
   }
 
   // 出处卡片渲染到右侧面板，不再插进气泡
@@ -765,10 +892,12 @@
   function renderLock() {
     // 保存阻塞只锁当前会话的输入；新建、切换其他会话不受影响
     const blocked = Boolean(active().saveBlockedExecId);
-    if (els.input) els.input.disabled = state.busy || blocked;
-    if (els.send) els.send.disabled = state.busy || blocked;
-    if (els.newBtn) els.newBtn.disabled = state.busy;
-    if (els.clearBtn) els.clearBtn.disabled = state.busy;
+    const ui = uiFor(state.activeId);
+    const busy = isBusy() || ui.mutating || ui.retrying;
+    if (els.input) els.input.disabled = busy || blocked;
+    if (els.send) els.send.disabled = busy || blocked;
+    if (els.newBtn) els.newBtn.disabled = false;
+    if (els.clearBtn) els.clearBtn.disabled = busy;
   }
 
   function autosizeInput() {
@@ -786,6 +915,7 @@
     renderStage();
     renderLock();
     renderHealth();
+    setBanner(uiFor(state.activeId).banner, active());
   }
 
   async function refreshHealth() {
@@ -799,14 +929,17 @@
     return state.health;
   }
 
-  function lockGuard(actionName) {
-    if (!state.busy) return false;
+  function lockGuard(actionName, convId) {
+    const ui = uiFor(convId == null ? state.activeId : convId);
+    if (!isBusy(convId) && !ui.mutating) return false;
     toast("生成中，不能" + actionName);
     return true;
   }
 
   async function createConversation() {
-    if (lockGuard("新建对话")) return false;
+    rememberDraft();
+    const navigation = ++state.navigation, epoch = state.sessionEpoch;
+    state.listEpoch += 1;
     if (state.me) {
       try {
         const res = await fetch(API + "/conversations", {
@@ -817,9 +950,11 @@
         });
         if (!res.ok) return false;
         const conv = sanitizeConv(await res.json());
+        if (epoch !== state.sessionEpoch) return false;
+        state.listEpoch += 1;
         state.conversations.unshift(conv);
-        state.activeId = conv.id;
-        render();
+        if (navigation === state.navigation) selectConversation(conv);
+        else renderList();
         return true;
       } catch (e) {
         return false;
@@ -827,32 +962,44 @@
     }
     const conv = emptyConv();
     state.conversations.unshift(conv);
-    state.activeId = conv.id;
-    persist();
-    render();
+    selectConversation(conv);
+    persist(conv);
     return true;
   }
 
   function switchConversation(id) {
-    if (lockGuard("切换对话")) return false;
-    if (!state.conversations.some(function (c) { return c.id === id; })) return false;
-    state.activeId = id;
-    persist();
-    render();
-    loadAnswerHistory(active()).then(function () { if (state.activeId === id) render(); });
+    const conv = state.conversations.find(function (c) { return c.id === id; });
+    if (!conv) return false;
+    rememberDraft();
+    state.navigation += 1;
+    selectConversation(conv);
+    loadAnswerHistory(conv).then(function () { if (state.activeId === id) render(); });
     return true;
   }
 
   async function deleteConversation(id) {
-    if (lockGuard("删除对话")) return false;
+    if (lockGuard("删除对话", id)) return false;
+    const conv = state.conversations.find(function (c) { return c.id === id; });
+    if (!conv) return false;
+    const ctx = await beginMutation(conv);
+    if (!ctx) return false;
     if (state.me) {
       try {
-        await fetch(API + "/conversations/" + encodeURIComponent(id), {
+        const res = await fetch(API + "/conversations/" + encodeURIComponent(id), {
           method: "DELETE",
           credentials: "same-origin"
         });
-      } catch (e) {}
+        if (!res.ok) throw new Error("delete failed");
+      } catch (e) {
+        uiFor(id).mutating = false;
+        if (sourceValid(ctx)) { notifyConversation(conv, "删除未生效，请重试"); renderConversation(id); }
+        return false;
+      }
     }
+    if (!sourceValid(ctx)) return false;
+    uiFor(id).mutating = false;
+    conversationUi.delete(id);
+    state.listEpoch += 1;
     const remain = state.conversations.filter(function (c) { return c.id !== id; });
     if (!remain.length) {
       if (state.me) {
@@ -861,17 +1008,15 @@
       }
       const conv = emptyConv();
       state.conversations = [conv];
-      state.activeId = conv.id;
-      persist();
-      render();
+      selectConversation(conv);
+      persist(conv);
       return true;
     }
     state.conversations = remain;
     if (state.activeId === id) {
       remain.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
-      state.activeId = remain[0].id;
+      selectConversation(remain[0]);
     }
-    persist();
     render();
     return true;
   }
@@ -879,6 +1024,8 @@
   async function clearCurrent() {
     if (lockGuard("清空当前")) return false;
     const conv = active();
+    const ctx = await beginMutation(conv);
+    if (!ctx) return false;
     if (state.me) {
       // 服务端记下清空边界后才清本地；失败时不假装已切断语境
       try {
@@ -886,15 +1033,23 @@
           method: "POST",
           credentials: "same-origin"
         });
+        if (!sourceValid(ctx)) return false;
         if (!res.ok) {
-          toast("清空未生效，请重试");
+          uiFor(conv.id).mutating = false;
+          notifyConversation(conv, "清空未生效，请重试");
+          renderConversation(conv.id);
           return false;
         }
       } catch (e) {
-        toast("清空未生效，请重试");
+        if (sourceValid(ctx)) {
+          uiFor(conv.id).mutating = false;
+          notifyConversation(conv, "清空未生效，请重试");
+          renderConversation(conv.id);
+        }
         return false;
       }
     }
+    if (!sourceValid(ctx)) return false;
     conv.historyRequest = (conv.historyRequest || 0) + 1;
     conv.messages = [];
     conv.lastChunks = [];
@@ -902,10 +1057,35 @@
     conv.title = "新对话";
     conv.titleLocked = false;
     conv.updatedAt = Date.now();
+    const ui = uiFor(conv.id);
+    ui.mutating = false;
+    ui.draft = "";
+    ui.failedDraft = "";
+    ui.banner = "";
+    conv.saveBlockedExecId = null;
+    if (state.activeId === conv.id && els.input) els.input.value = "";
     heatChipCache.items = null;
-    persist();
-    render();
+    persist(conv);
+    renderConversation(conv.id);
     return true;
+  }
+
+  async function beginMutation(conv) {
+    const ui = uiFor(conv.id);
+    if (isBusy(conv.id) || ui.mutating) return null;
+    ui.mutating = true;
+    touch(conv); // 废弃未发旧快照及旧历史；等待已发写入后再发送 clear/delete。
+    const ctx = source(conv);
+    renderConversation(conv.id);
+    await ui.writeTail;
+    if (!sourceValid(ctx)) return null;
+    if (ui.writeUnknown) {
+      ui.mutating = false;
+      notifyConversation(conv, "上次保存结果暂未确认，本次操作未执行，请稍后重新打开会话重试");
+      renderConversation(conv.id);
+      return null;
+    }
+    return ctx;
   }
 
   async function readSSE(res, onEvent) {
@@ -946,9 +1126,11 @@
     opt = opt || {};
     const mode = opt.mode || "send";
     const freezeSnap = Boolean(opt.freezeSnap);
+    const run = opt.run;
     let logWritten = true;
     // 本次执行的结果摘要，供刷新判断是否采用新版本
     const outcome = { adopted: null, saveBlocked: false, rejected: false, errorType: "" };
+    run.outcome = outcome;
 
     function meta(patch) {
       const base = {
@@ -964,6 +1146,7 @@
     }
 
     function patchTarget(patch) {
+      if (!isCurrentRun(run)) return;
       const m = conv.messages.find(function (x) { return x.id === targetId; });
       if (m) {
         if (patch.text) m.processAutoFolded = true;
@@ -977,6 +1160,7 @@
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify(body)
       });
+      if (!isCurrentRun(run)) return outcome;
       if (!res.ok || !res.body) {
         logWritten = false;
         patchTarget({
@@ -993,8 +1177,10 @@
       let lastCgen = [];
       let terminalSeen = false;
       await readSSE(res, function (event, data) {
+        if (!isCurrentRun(run) || terminalSeen) return;
         // 只认本次执行的事件；迟到的其他执行结果不写进这条消息
         if (data && data.exec_id && data.exec_id !== body.round_id) return;
+        if (data && data.conversation_id && data.conversation_id !== conv.id) return;
         if (event === "done" || event === "error") {
           terminalSeen = true;
           if (data.adopted != null) outcome.adopted = Boolean(data.adopted);
@@ -1015,15 +1201,14 @@
           patchTarget({ process: data.process });
         }
         if (event === "process") {
-          render();
+          renderConversation(conv.id);
         } else if (event === "stage") {
-          state.stage = data.stage || "";
-          patchTarget({ stage: state.stage });
-          render();
+          patchTarget({ stage: data.stage || "" });
+          renderConversation(conv.id);
         } else if (event === "token") {
           acc += data.text || "";
           patchTarget({ text: acc, stage: "generate", draft: true });
-          render();
+          renderConversation(conv.id);
         } else if (event === "check") {
           // 检查通过：草稿转正式；不通过或修正：用服务端给出的正文替换草稿
           if (data.check_status === "pass" && !data.replaced) {
@@ -1035,10 +1220,10 @@
               text: data.text || ""
             });
           }
-          render();
+          renderConversation(conv.id);
         } else if (event === "log" && data.written === false) {
           logWritten = false;
-          setBanner("本轮日志未写入");
+          setBanner("本轮日志未写入", conv);
           patchTarget({});
         } else if (event === "rerank") {
           lastCgen = data.c_gen || [];
@@ -1054,11 +1239,11 @@
             citations: data.c_gen || []
           });
           if (mode === "send") conv.lastChunks = [];
-          render();
+          renderConversation(conv.id);
         } else if (event === "done") {
           if (data.log_written === false) {
             logWritten = false;
-            setBanner("本轮日志未写入");
+            setBanner("本轮日志未写入", conv);
           }
           if (data.status === "interrupted") {
             if (mode === "regen") {
@@ -1104,33 +1289,36 @@
           }
         } else if (event === "accepted") {
           // 服务端已保存 User，本段草稿的请求号不再复用
-          if (mode === "send") state.pendingRequest = null;
+          const ui = uiFor(conv.id);
+          if (mode === "send" && ui.pendingRequest && ui.pendingRequest.id === body.client_request_id) ui.pendingRequest = null;
           patchTarget({ logical_round_id: data.logical_round_id || null });
         } else if (event === "error" && mode === "send" &&
-          (data.type === "user_save_fail" || data.type === "conversation_busy" || data.type === "save_blocked")) {
+          (data.type === "user_save_fail" || data.type === "conversation_busy" || data.type === "save_blocked" || data.type === "duplicate_request")) {
           // 提问未落库 / 会话忙碌 / 保存阻塞：撤掉本地这一对消息，原文放回输入框，不排队
           outcome.rejected = true;
           if (data.type === "save_blocked") conv.saveBlockedExecId = data.blocked_exec_id || conv.saveBlockedExecId;
           conv.messages = conv.messages.filter(function (m) {
             return m.id !== targetId && m.id !== opt.userMsgId;
           });
-          if (els.input && !els.input.value) {
-            els.input.value = opt.draft || "";
-            autosizeInput();
-          }
-          toast(data.message || "提问未保存，请重试");
-          render();
+          if (data.type !== "duplicate_request") restoreDraft(conv, opt.draft);
+          notifyConversation(conv, data.message || "提问未保存，请重试");
+          renderConversation(conv.id);
+          const existingId = data.running_exec_id || (data.existing && data.existing.exec_id);
+          if (existingId) observeExecution(conv, existingId);
         } else if (event === "error" && mode === "regen" &&
           (data.type === "conversation_busy" || data.type === "save_blocked" || data.type === "duplicate_request")) {
           // 刷新未被受理：由 regen 恢复原版本
           outcome.rejected = true;
           if (data.type === "save_blocked") conv.saveBlockedExecId = data.blocked_exec_id || conv.saveBlockedExecId;
-          if (data.message) toast(data.message);
+          if (data.message) notifyConversation(conv, data.message);
+          if (run.finalize && !run.finalized) { run.finalized = true; run.finalize(); }
+          const existingId = data.running_exec_id || (data.existing && data.existing.exec_id);
+          if (existingId) observeExecution(conv, existingId);
         } else if (event === "error") {
           const cites = data.c_gen || [];
           if (data.log_written === false) {
             logWritten = false;
-            setBanner("本轮日志未写入");
+            setBanner("本轮日志未写入", conv);
           }
           let text = data.message || "提问失败";
           let kind = data.type || "ask_fail";
@@ -1151,14 +1339,17 @@
           });
           if (cites.length) setCiteOpen(conv, targetId, true);
           if (mode === "send" && cites.length) conv.lastChunks = cites;
-          render();
+          renderConversation(conv.id);
         }
       });
       // STEP-Q10（AT-16）：EOF 未收到终态不等于成功或中断，以服务端状态为准
-      if (!terminalSeen) await settleFromServer(conv, targetId, body.round_id, patchTarget, outcome);
+      if (!terminalSeen) {
+        if (isCurrentRun(run)) await settleFromServer(conv, targetId, body.round_id, patchTarget, outcome, run);
+      }
     } catch (e) {
       // 连接中途断开：服务端仍在处理，查询原执行状态，不重发
-      const settled = await settleFromServer(conv, targetId, body.round_id, patchTarget, outcome);
+      if (!isCurrentRun(run)) return outcome;
+      const settled = await settleFromServer(conv, targetId, body.round_id, patchTarget, outcome, run);
       if (!settled) {
         logWritten = false;
         patchTarget({
@@ -1184,10 +1375,15 @@
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
 
-  async function settleFromServer(conv, targetId, execId, patchTarget, outcome) {
+  async function settleFromServer(conv, targetId, execId, patchTarget, outcome, run) {
     if (!execId) return false;
+    if (!isCurrentRun(run)) return false;
+    run.phase = "polling";
+    run.patchTarget = patchTarget;
+    run.outcome = outcome;
     patchTarget({ stage: "reconnect" });
-    render();
+    renderConversation(conv.id);
+    renderList();
     for (let i = 0; i < STATUS_POLL_MAX; i += 1) {
       let res = null;
       let data = null;
@@ -1197,27 +1393,53 @@
       } catch (err) {
         data = null;
       }
-      if (res && res.status === 404) return false;
-      if (data && data.ok && data.process) { patchTarget({ process: data.process }); render(); }
+      if (!isCurrentRun(run)) return false;
+      if (data && ((data.exec_id && data.exec_id !== execId) || (data.conversation_id && data.conversation_id !== conv.id))) data = null;
+      if (data && data.ok && data.process && (!data.process.exec_id || data.process.exec_id === execId)) {
+        patchTarget({ process: data.process }); renderConversation(conv.id);
+      }
       if (data && data.ok && data.terminal) {
+        run.terminal = true;
         applyServerStatus(conv, targetId, data, patchTarget, outcome);
-        render();
+        renderConversation(conv.id);
         return true;
       }
+      if (res && res.status === 404) break;
       await sleep(STATUS_POLL_MS);
     }
+    if (!isCurrentRun(run)) return false;
+    run.phase = "unknown";
     patchTarget({
-      pending: false,
+      pending: run.opType === "refresh",
       role: "system",
       kind: "status_timeout",
       stage: "",
       draft: false,
-      text: "暂时查不到本轮结果，稍后重新打开会话查看。",
+      text: "暂时无法确认本轮结果，请重查状态。",
       citations: [],
       refused: false
     });
-    render();
+    renderConversation(conv.id);
+    renderList();
     return true;
+  }
+
+  async function observeExecution(conv, execId) {
+    const run = startRun(conv, execId, null, "observe", null);
+    const outcome = {};
+    await settleFromServer(conv, null, execId, function () {}, outcome, run);
+    if (!isCurrentRun(run)) return;
+    finishRun(run);
+    if (!isBusy(conv.id)) { await loadAnswerHistory(conv); renderConversation(conv.id); }
+  }
+
+  async function recheckStatus(convId) {
+    const ui = uiFor(convId), run = ui.run;
+    if (!run || run.phase !== "unknown") return;
+    await settleFromServer(run.conv, run.targetId, run.execId, run.patchTarget, run.outcome, run);
+    if (!isCurrentRun(run)) return;
+    finishRun(run);
+    if (!isBusy(convId)) { await loadAnswerHistory(run.conv); renderConversation(convId); }
   }
 
   function applyServerStatus(conv, targetId, data, patchTarget, outcome) {
@@ -1244,6 +1466,10 @@
       process: data.process || null,
       unsaved: Boolean(data.save_blocked)
     });
+    const run = uiFor(conv.id).run;
+    if (run && run.opType !== "observe" && !failed && (run.opType === "send" || run.isLast)) {
+      conv.lastChunks = data.c_gen || [];
+    }
   }
 
   // 保存阻塞期间该会话不接受新发送与刷新；其他会话照常
@@ -1254,33 +1480,35 @@
   }
 
   async function send(presetQuery) {
+    const conv = active();
+    const text = String(presetQuery == null ? (els.input && els.input.value || "") : presetQuery).trim();
+    const epoch = state.sessionEpoch;
     if (!state.me) {
       goLogin();
       return;
     }
-    const text = String(presetQuery == null ? (els.input && els.input.value || "") : presetQuery).trim();
-    if (!text || state.busy) return;
-    const conv = active();
+    if (!text || isBusy(conv.id) || uiFor(conv.id).mutating || uiFor(conv.id).retrying) return;
     if (saveBlockGuard(conv)) return;
     const history = conv.messages.filter(function (m) { return m.role === "user"; }).slice(-5).map(function (m) {
       return { role: "user", text: m.text };
     });
     const lastChunksSnapshot = conv.lastChunks || [];
-    state.busy = true;
-    setBanner("");
+    const ui = uiFor(conv.id);
+    setBanner("", conv);
     if (!conv.titleLocked) {
       conv.title = truncate18(text);
       conv.titleLocked = true;
     }
     conv.updatedAt = Date.now();
-    if (!state.pendingRequest || state.pendingRequest.text !== text || state.pendingRequest.convId !== conv.id) {
-      state.pendingRequest = { text: text, convId: conv.id, id: uid("q") };
+    if (!ui.pendingRequest || ui.pendingRequest.text !== text) {
+      ui.pendingRequest = { text: text, id: uid("q") };
     }
-    const clientRequestId = state.pendingRequest.id;
+    const clientRequestId = ui.pendingRequest.id;
     const userMsgId = uid("u");
     conv.messages.push({ id: userMsgId, role: "user", text: text });
     const pendingId = uid("a");
     const roundId = uid("r");
+    const run = startRun(conv, roundId, pendingId, "send", clientRequestId);
     conv.messages.push({
       id: pendingId,
       role: "assistant",
@@ -1295,12 +1523,14 @@
       lastChunksSnapshot: lastChunksSnapshot,
       feedback: ""
     });
-    if (els.input) {
+    ui.draft = "";
+    if (state.activeId === conv.id && els.input) {
       els.input.value = "";
       autosizeInput();
     }
-    persist();
-    render();
+    persist(conv);
+    renderConversation(conv.id);
+    renderList();
 
     const body = {
       conversation_id: conv.id,
@@ -1315,26 +1545,22 @@
       role: null
     };
     try {
-      await completeAssistantRound(conv, pendingId, body, { mode: "send", userMsgId: userMsgId, draft: text });
+      await completeAssistantRound(conv, pendingId, body, { mode: "send", userMsgId: userMsgId, draft: text, run: run });
     } finally {
-      state.busy = false;
-      state.stage = "";
-      active().updatedAt = Date.now();
-      persist();
-      render();
+      finishRun(run);
     }
   }
 
   async function regen(id) {
+    const conv = active(), epoch = state.sessionEpoch;
     if (!state.me) {
       goLogin();
       return;
     }
-    if (state.busy) {
+    if (isBusy(conv.id) || uiFor(conv.id).mutating || uiFor(conv.id).retrying) {
       toast("生成中…");
       return;
     }
-    const conv = active();
     if (saveBlockGuard(conv)) return;
     const m = conv.messages.find(function (x) { return x.id === id; });
     if (!m || m.pending || m.role === "user") return;
@@ -1352,8 +1578,27 @@
       syncVersion(m);
       prev = m.versions[m.viewIndex];
     }
-    state.busy = true;
-    setBanner("");
+    const requestId = uid("rf");
+    const run = startRun(conv, roundId, id, "refresh", requestId);
+    run.isLast = isLast;
+    run.finalize = function () {
+      const now = conv.messages.find(function (x) { return x.id === id; });
+      const outcome = run.outcome;
+      if (!now) return;
+      now.pending = false;
+      now.stage = "";
+      if (!versioned) {
+        now.round_id = roundId;
+      } else if (outcome && !outcome.rejected && (outcome.adopted || outcome.saveBlocked)) {
+        now.round_id = roundId;
+        now.versions.push(pickVersion(now));
+        now.viewIndex = now.versions.length - 1;
+      } else {
+        applyVersion(now, prev);
+        if (!(outcome && outcome.rejected)) notifyConversation(conv, "刷新失败，已保留原回答");
+      }
+    };
+    setBanner("", conv);
     m.pending = true;
     m.process = null;
     delete m.processOpen;
@@ -1363,14 +1608,15 @@
     m.citations = [];
     m.feedback = "";
     m.refused = false;
-    persist();
-    render();
+    persist(conv);
+    renderConversation(conv.id);
+    renderList();
 
     const body = {
       conversation_id: conv.id,
       round_id: roundId,
       op_type: "refresh",
-      client_request_id: uid("rf"),
+      client_request_id: requestId,
       query: query,
       history: historySnapshot,
       last_chunks: lastChunksSnapshot,
@@ -1380,35 +1626,15 @@
       role: null
     };
     if (versioned) body.logical_round_id = m.logical_round_id;
-    let outcome = null;
     try {
-      outcome = await completeAssistantRound(conv, id, body, {
+      await completeAssistantRound(conv, id, body, {
         mode: "regen",
+        run: run,
         freezeSnap: true,
         isLast: isLast
       });
     } finally {
-      const now = conv.messages.find(function (x) { return x.id === id; });
-      if (now) {
-        now.pending = false;
-        now.stage = "";
-        if (!versioned) {
-          now.round_id = roundId;
-        } else if (outcome && !outcome.rejected && (outcome.adopted || outcome.saveBlocked)) {
-          // 采用的新版本，或已收到但未保存的新版本（标「未保存」，重试保存成功后才算数）
-          now.round_id = roundId;
-          now.versions.push(pickVersion(now));
-          now.viewIndex = now.versions.length - 1;
-        } else {
-          applyVersion(now, prev);
-          if (!(outcome && outcome.rejected)) toast("刷新失败，已保留原回答");
-        }
-      }
-      state.busy = false;
-      state.stage = "";
-      conv.updatedAt = Date.now();
-      persist();
-      render();
+      finishRun(run);
     }
   }
 
@@ -1445,6 +1671,8 @@
 
   // 切换查看不改变服务端默认版本
   function stepVersion(id, delta) {
+    const run = uiFor(state.activeId).run;
+    if (run && run.targetId === id) return;
     const m = active().messages.find(function (x) { return x.id === id; });
     if (!m || m.pending || !Array.isArray(m.versions) || m.versions.length < 2) return;
     syncVersion(m);
@@ -1452,7 +1680,7 @@
     if (next === m.viewIndex) return;
     m.viewIndex = next;
     applyVersion(m, m.versions[next]);
-    persist();
+    persist(active());
     render();
   }
 
@@ -1474,7 +1702,11 @@
   async function retrySave() {
     const conv = active();
     const execId = conv && conv.saveBlockedExecId;
-    if (!execId || state.busy) return;
+    const ui = uiFor(conv.id);
+    if (!execId || isBusy(conv.id) || ui.mutating || ui.retrying) return;
+    ui.retrying = true;
+    const ctx = source(conv);
+    renderConversation(conv.id);
     try {
       const res = await fetch(API + "/conversations/" + encodeURIComponent(conv.id) + "/retry-save", {
         method: "POST",
@@ -1483,22 +1715,24 @@
         body: JSON.stringify({ exec_id: execId })
       });
       const data = await res.json().catch(function () { return {}; });
+      if (!sourceValid(ctx) || conv.saveBlockedExecId !== execId) return;
       if (data.ok) {
         markExecSaved(conv, execId, false);
         conv.saveBlockedExecId = null;
-        toast("已保存");
+        notifyConversation(conv, "已保存");
       } else if (data.code === "save_source_lost") {
         markExecSaved(conv, execId, true);
         conv.saveBlockedExecId = null;
-        toast(data.message || "保存失败，内容无法恢复");
+        notifyConversation(conv, data.message || "保存失败，内容无法恢复");
       } else {
-        toast(data.message || "仍未保存，请稍后再试");
+        notifyConversation(conv, data.message || "仍未保存，请稍后再试");
       }
     } catch (e) {
-      toast("仍未保存，请稍后再试");
+      if (sourceValid(ctx)) notifyConversation(conv, "仍未保存，请稍后再试");
+    } finally {
+      ui.retrying = false;
+      if (sourceValid(ctx)) { persist(conv); renderConversation(conv.id); }
     }
-    persist();
-    render();
   }
 
   async function setFeedback(id, key) {
@@ -1507,10 +1741,16 @@
     if (!hasAnswerBody(m) || m.unsaved) return;
     const label = key === "up" ? "赞" : "踩";
     const before = m.feedback;
+    const ctx = source(conv), execId = m.round_id;
+    // 后续发送/刷新不使旧版本反馈失效；清空、隐藏、换账号或消息替换仍使它失效。
+    const feedbackValid = function () {
+      return sourcePresent(ctx) && conv.messages.indexOf(m) >= 0 &&
+        (m.round_id === execId || (m.versions || []).some(function (v) { return v.round_id === execId; }));
+    };
     m.feedback = m.feedback === label ? "" : label;
     // 赞踩记在正在查看的版本上，新版本不继承旧版反馈
     syncVersion(m);
-    persist();
+    persist(conv);
     render();
     if (!m.round_id || !m.logWritten) {
       toast(UNWRITTEN_HINT);
@@ -1518,25 +1758,29 @@
     }
     const db = m.feedback === "赞" ? "up" : (m.feedback === "踩" ? "down" : null);
     try {
-      const res = await fetch(API + "/rounds/" + encodeURIComponent(m.round_id) + "/feedback", {
+      const res = await fetch(API + "/rounds/" + encodeURIComponent(execId) + "/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ feedback: db })
       });
+      if (!feedbackValid()) return;
       if (res.status === 409) {
         const data = await res.json().catch(function () { return {}; });
         if (data.code === "feedback_not_allowed") {
-          m.feedback = before;
-          syncVersion(m);
-          persist();
-          render();
-          toast(data.message || "该回复不支持赞踩");
+          if (!feedbackValid()) return;
+          const version = (m.versions || []).find(function (v) { return v.round_id === execId; });
+          if (version) version.feedback = before;
+          // 刷新首个事件前 round_id 仍是旧执行，但 pending 正文不能写回旧版本。
+          if (!m.pending && m.round_id === execId) { m.feedback = before; syncVersion(m); }
+          persist(conv);
+          renderConversation(conv.id);
+          notifyConversation(conv, data.message || "该回复不支持赞踩");
           return;
         }
       }
-      if (!res.ok) toast(UNWRITTEN_HINT);
+      if (!res.ok) notifyConversation(conv, UNWRITTEN_HINT);
     } catch (e) {
-      toast(UNWRITTEN_HINT);
+      if (feedbackValid()) notifyConversation(conv, UNWRITTEN_HINT);
     }
   }
 
@@ -1782,6 +2026,7 @@
       await fetch(API + "/auth/logout", { method: "POST", credentials: "same-origin" });
     } catch (e) {}
     state.me = null;
+    invalidateSession();
     goLogin();
   }
 
@@ -1859,7 +2104,7 @@
     if (ev.target.closest("[data-close-cite]")) {
       const conv = active();
       setCiteOpen(conv, openCiteMsgId(conv), false);
-      persist();
+      persist(conv);
       render();
       return;
     }
@@ -1883,7 +2128,7 @@
       const id = toggle.getAttribute("data-toggle-cite");
       const conv = active();
       setCiteOpen(conv, id, !Boolean(conv.citationsOpen && conv.citationsOpen[id]));
-      persist();
+      persist(conv);
       render();
       return;
     }
@@ -1905,6 +2150,14 @@
       return;
     }
     if (ev.target.closest("[data-qa-retry-save]")) { retrySave(); return; }
+    if (ev.target.closest("[data-qa-recheck]")) { recheckStatus(state.activeId); return; }
+    if (ev.target.closest("[data-qa-restore-draft]")) {
+      const ui = uiFor(state.activeId), before = els.input.value;
+      ui.draft = ui.failedDraft; ui.failedDraft = before;
+      els.input.value = ui.draft;
+      autosizeInput(); renderConversation(state.activeId);
+      return;
+    }
     const regenBtn = ev.target.closest("[data-qa-regen]");
     if (regenBtn) {
       regen(regenBtn.getAttribute("data-qa-regen"));
@@ -1939,7 +2192,7 @@
   }
   if (els.send) els.send.addEventListener("click", function () { send(); });
   if (els.input) {
-    els.input.addEventListener("input", autosizeInput);
+    els.input.addEventListener("input", function () { rememberDraft(); autosizeInput(); });
     els.input.addEventListener("keydown", function (ev) {
       if (ev.key === "Enter" && !ev.shiftKey) {
         ev.preventDefault();
@@ -1957,7 +2210,7 @@
     closeOverlay: closeOverlay,
     getActiveId: function () { return state.activeId; },
     getConversations: function () { return state.conversations.slice(); },
-    isBusy: function () { return state.busy; },
+    isBusy: isBusy,
     truncate18: truncate18
   };
 })();

@@ -1,0 +1,127 @@
+✖ review AC20 list-selected replacement cannot send previous conversation draft (8.9395ms)
+✖ review AC12/15 unknown refresh cannot overwrite previous versions through version navigation (6.089ms)
+✖ review AC15 empty remote observation exposes a visible recheck control (2.199042ms)
+✖ review AC16 failed clear restores local controls: 503 (1.304458ms)
+✖ review AC16 failed clear restores local controls: network (1.205042ms)
+✖ review AC19 stale pagination cannot join a different account (2.308083ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 0
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64.54375
+
+✖ failing tests:
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:284:1
+✖ review AC20 list-selected replacement cannot send previous conversation draft (8.9395ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  'A_ONLY draft' !== ''
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:287:56)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'A_ONLY draft',
+    expected: '',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:290:1
+✖ review AC12/15 unknown refresh cannot overwrite previous versions through version navigation (6.089ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+      'v1',
+  +   '暂时无法确认本轮结果，请重查状态。'
+  -   'v2'
+    ]
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:295:90)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'v1', '暂时无法确认本轮结果，请重查状态。' ],
+    expected: [ 'v1', 'v2' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:298:1
+✖ review AC15 empty remote observation exposes a visible recheck control (2.199042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  true !== false
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:301:55)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:304:38
+✖ review AC16 failed clear restores local controls: 503 (1.304458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  true !== false
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:307:51)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:304:38
+✖ review AC16 failed clear restores local controls: network (1.205042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  true !== false
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:307:51)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at site/feature-interaction/tests/qa-concurrency.test.cjs:310:1
+✖ review AC19 stale pagination cannot join a different account (2.308083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+      'NEW',
+  +   'OLD_ACCOUNT_SECRET'
+    ]
+
+      at TestContext.<anonymous> (/Users/umark/Desktop/lxm-tm/Doc_md/site/feature-interaction/tests/qa-concurrency.test.cjs:315:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'NEW', 'OLD_ACCOUNT_SECRET' ],
+    expected: [ 'NEW' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,15 @@
+{
+  "environment": "local Docker desktop-linux; real configured models; Chrome UI",
+  "deployment": "PASS",
+  "navigation_and_new_conversation": "PASS",
+  "background_execution_survived_navigation": "PASS (both continued until own 300s deadline)",
+  "message_and_draft_isolation": "PASS (own prompts, own timeout messages, C empty with draft)",
+  "successful_real_model_answer": "BLOCKED (router calls did not return before execution deadline)",
+  "model_requests": 2,
+  "generate_stage_requests": 0,
+  "account_or_config_changes": false,
+  "test_data": "A and B each 1 user + 1 timeout assistant; C empty; preserved",
+  "assertions": "PASS",
+  "server_facts": "server-facts.json",
+  "browser_facts": "browser-facts.json"
+}

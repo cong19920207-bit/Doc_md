@@ -1,0 +1,30 @@
+✔ identity network preserves account, conversation and input (7.845792ms)
+✔ identity 503 preserves account, conversation and input (1.969958ms)
+✔ initial identity network does not turn sending into a login redirect (1.728958ms)
+✔ initial identity 503 does not turn sending into a login redirect (1.16925ms)
+✔ explicit identity 401 redirects to login (0.989125ms)
+✔ an expired session on a protected operation redirects to login (1.068583ms)
+✔ logout network stays on page and permits retry (1.276291ms)
+✔ logout 503 stays on page and permits retry (1.192834ms)
+✔ answers render headings, emphasis, lists and source quotes as readable HTML (0.81625ms)
+✔ answer tables keep header and cell contents (0.23975ms)
+✔ model text cannot create executable HTML, links or remote image requests (0.192333ms)
+✔ streaming partial Markdown and code fences keep text without executing it (0.112125ms)
+✔ answer separators and literal HTML comments do not discard answer text (0.394333ms)
+✔ an older failed document request cannot replace the newly opened document (3.181708ms)
+✔ reopening the same path keeps the latest response rather than the oldest response (0.9545ms)
+✔ clearing search while the index loads does not bring old results back (1.456208ms)
+✔ history uses the published JSON list and ignores paths outside that history directory (1.069375ms)
+✔ a late history response cannot replace a newly opened document (0.434ms)
+✔ repository-only references are labelled unavailable rather than opened as website files (1.221167ms)
+✔ process opens before body, folds on first text, and honors a manual reopen through completion (10.566292ms)
+✔ manually collapsed process stays collapsed while new steps arrive (2.046333ms)
+✔ history loads authoritative versions and old answers do not invent a process (1.154125ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 57.307458

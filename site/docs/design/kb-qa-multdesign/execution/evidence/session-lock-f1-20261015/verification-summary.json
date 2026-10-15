@@ -1,0 +1,26 @@
+{
+  "result": "PASS",
+  "frontend_tests_this_run": 66,
+  "F1_tests": 7,
+  "F1_red_failures": 4,
+  "real_executions": 4,
+  "send": 2,
+  "refresh": 2,
+  "successfully_saved_and_checked": 4,
+  "generate_per_execution": 1,
+  "real_chat_http_requests": 20,
+  "refresh_intervals_overlap": true,
+  "created_D_while_both_running": true,
+  "message_version_draft_isolation": "PASS",
+  "C_D_messages": 0,
+  "console_errors": 0,
+  "deployment_changed": [
+    "feature-interaction/qa.js"
+  ],
+  "unchanged_file_hashes": 1728,
+  "verified_live_files": 1729,
+  "verified_rollback_archive_files": 1729,
+  "API_MySQL_Qdrant_unchanged": true,
+  "config_unchanged": true,
+  "pending_acceptance": []
+}

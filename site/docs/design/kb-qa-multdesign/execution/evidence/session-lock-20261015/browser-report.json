@@ -1,0 +1,170 @@
+{
+  "url": "http://127.0.0.1:57174/feature-interaction/",
+  "model": "controlled fixture; real API/SSE and message stores",
+  "checks": [
+    "AC01/02/03/05/20 real parallel streams, new/switch, source facts, focus/draft preserved",
+    "AC12 background refresh, one User, source version adopted",
+    "AC06 rejected question restores original conversation draft",
+    "AC14 real subscription EOF, source status recovery, original execution generated once",
+    "AC16/17 actual PUT completes before clear; stale chunks absent in server payload",
+    "AC18 real create response delayed, later selection retained",
+    "AC22 390px new/switch remains usable while original stream runs"
+  ],
+  "requests": [
+    {
+      "conversation_id": "c-1a13d75724c-70f940fb",
+      "round_id": "r-mv8xv33w-i3p3q5",
+      "client_request_id": "q-mv8xv33w-nag8q7",
+      "query": "A_ONLY",
+      "history": [],
+      "last_chunks": [],
+      "user_id": null,
+      "owner_id": null,
+      "tenant_id": null,
+      "role": null
+    },
+    {
+      "conversation_id": "c-1a13d7572d0-cb8acd9e",
+      "round_id": "r-mv8xv380-pb24tw",
+      "client_request_id": "q-mv8xv380-eoryh1",
+      "query": "B_ONLY",
+      "history": [],
+      "last_chunks": [],
+      "user_id": null,
+      "owner_id": null,
+      "tenant_id": null,
+      "role": null
+    },
+    {
+      "conversation_id": "c-1a13d75724c-70f940fb",
+      "round_id": "r-mv8xv3kk-zqyuc8",
+      "op_type": "refresh",
+      "client_request_id": "rf-mv8xv3kk-jukhfd",
+      "query": "A_ONLY",
+      "history": [],
+      "last_chunks": [],
+      "user_id": null,
+      "owner_id": null,
+      "tenant_id": null,
+      "role": null,
+      "logical_round_id": "lr-1a13d757280-1c80a719"
+    },
+    {
+      "conversation_id": "c-1a13d75724c-70f940fb",
+      "round_id": "r-mv8xv3sv-i0nyvv",
+      "client_request_id": "q-mv8xv3sv-pi326u",
+      "query": "A_REJECTED",
+      "history": [
+        {
+          "role": "user",
+          "text": "A_ONLY"
+        }
+      ],
+      "last_chunks": [
+        {
+          "path": "A_ONLY.md",
+          "chunk_id": "A_ONLY_chunk",
+          "anchor": "",
+          "feature_id": "vip",
+          "collection": "hayyo-client",
+          "heading": "",
+          "excerpt": "A_ONLY source",
+          "content_hash": "",
+          "content_scope": "full"
+        }
+      ],
+      "user_id": null,
+      "owner_id": null,
+      "tenant_id": null,
+      "role": null
+    },
+    {
+      "conversation_id": "c-1a13d757354-2f7e47d4",
+      "round_id": "r-mv8xv42m-mx9wps",
+      "client_request_id": "q-mv8xv42m-wgyky1",
+      "query": "C_DROP",
+      "history": [],
+      "last_chunks": [],
+      "user_id": null,
+      "owner_id": null,
+      "tenant_id": null,
+      "role": null
+    },
+    {
+      "conversation_id": "c-1a13d7572d0-cb8acd9e",
+      "round_id": "r-mv8xv45d-ry4kw8",
+      "client_request_id": "q-mv8xv45d-i3c6se",
+      "query": "B_DURING_DROP",
+      "history": [
+        {
+          "role": "user",
+          "text": "B_ONLY"
+        }
+      ],
+      "last_chunks": [
+        {
+          "path": "B_ONLY.md",
+          "chunk_id": "B_ONLY_chunk",
+          "anchor": "",
+          "feature_id": "vip",
+          "collection": "hayyo-client",
+          "heading": "",
+          "excerpt": "B_ONLY source",
+          "content_hash": "",
+          "content_scope": "full"
+        }
+      ],
+      "user_id": null,
+      "owner_id": null,
+      "tenant_id": null,
+      "role": null
+    },
+    {
+      "conversation_id": "c-1a13d757daf-30feb8c9",
+      "round_id": "r-mv8xv5dc-ku25o9",
+      "client_request_id": "q-mv8xv5dc-lg8pa7",
+      "query": "D_BARRIER",
+      "history": [],
+      "last_chunks": [],
+      "user_id": null,
+      "owner_id": null,
+      "tenant_id": null,
+      "role": null
+    },
+    {
+      "conversation_id": "c-1a13d7572d0-cb8acd9e",
+      "round_id": "r-mv8xv5m5-6lhqc4",
+      "client_request_id": "q-mv8xv5m5-nylohy",
+      "query": "B_MOBILE",
+      "history": [
+        {
+          "role": "user",
+          "text": "B_ONLY"
+        },
+        {
+          "role": "user",
+          "text": "B_DURING_DROP"
+        }
+      ],
+      "last_chunks": [
+        {
+          "path": "B_DURING_DROP.md",
+          "chunk_id": "B_DURING_DROP_chunk",
+          "anchor": "",
+          "feature_id": "vip",
+          "collection": "hayyo-client",
+          "heading": "",
+          "excerpt": "B_DURING_DROP source",
+          "content_hash": "",
+          "content_scope": "full"
+        }
+      ],
+      "user_id": null,
+      "owner_id": null,
+      "tenant_id": null,
+      "role": null
+    }
+  ],
+  "errors": [],
+  "result": "PASS"
+}

@@ -1,0 +1,29 @@
+{
+  "capturedAt": "2026-10-15T03:48:36.261Z",
+  "environment": "local Docker, real configured provider",
+  "A": {
+    "convId": "c-1a13da725e1-ec371984",
+    "text": "【会话锁验收A-20261015】请依据文档说明 VIP 保级、降级、到期处理、退款对财富值的影响，逐项列出触发条件和原文规则；缺失项明确标注未写，不推断。\n›\n回答过程\n处理超时，本轮未完成\n处理超时，本轮未完成。可重试。",
+    "input": {
+      "disabled": false,
+      "value": ""
+    }
+  },
+  "B": {
+    "convId": "c-1a13da767e9-e67014e5",
+    "text": "【会话锁验收B-20261015】请依据文档说明用户头像、昵称、签名的修改限制与审核规则，逐项给出原文依据；文档未写的不要补充。\n›\n回答过程\n处理超时，本轮未完成\n处理超时，本轮未完成。可重试。",
+    "input": {
+      "disabled": false,
+      "value": ""
+    }
+  },
+  "C": {
+    "convId": "c-1a13da7e58b-5fe9d946",
+    "text": "",
+    "input": {
+      "disabled": false,
+      "value": "会话C草稿：只留在C，不发送。"
+    }
+  },
+  "consoleErrors": []
+}

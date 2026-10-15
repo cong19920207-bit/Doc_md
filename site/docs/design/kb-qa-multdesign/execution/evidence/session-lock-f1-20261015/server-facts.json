@@ -1,0 +1,2003 @@
+{
+  "captured_utc": "2026-10-15T05:37:15.301008+00:00",
+  "config_sha256": "c3ae11587f05b266f7c1b4a9be93fc6dc842ac1ceb7bc36e0d49e4af489e77cb",
+  "health": {
+    "qdrant_ready": true,
+    "config_ready": true,
+    "key_dashscope": "已配置",
+    "key_deepseek": "已配置",
+    "chunk_count": 346,
+    "index_ready": true,
+    "startup_error": ""
+  },
+  "conversations": [
+    {
+      "label": "A",
+      "conv_id": "c-1a13e0ecaa0-cabdf167",
+      "runtime": {
+        "run_exec_id": null,
+        "run_until": null,
+        "save_block_exec_id": null,
+        "last_seq": 3
+      },
+      "messages": [
+        {
+          "id": "m-1a13e0ecca4-b0357ac9",
+          "conv_id": "c-1a13e0ecaa0-cabdf167",
+          "role": "user",
+          "content": "【并发复验A-20261015】VIP 财富值如何计算？请只按现行文档简要回答，并给出处。",
+          "round_id": "lr-1a13e0ecca4-3e3fc454",
+          "exec_id": "r-mv93uhrt-47hn4a",
+          "version_no": null,
+          "is_current": 1,
+          "completeness": "complete",
+          "client_request_id": "q-mv93uhrt-yteaqk"
+        },
+        {
+          "id": "m-1a13e0ee36e-9e4ec86e",
+          "conv_id": "c-1a13e0ecaa0-cabdf167",
+          "role": "assistant",
+          "content": "VIP 财富值计算方式（现行文档）：\n\n- 计量单位为财富值，比例 **200 金币 = 1 财富值**。\n- 计入来源：商店充值、币商、后续第三方充值得到的金币；运营后台加币且操作类型为「对掉单的用户补单」。\n- 其它得金币方式不加财富值（含非上述类型的后台加币、系统返币）；后台扣币不减财富值。\n- 达到最高等级保级线后财富值停在保级线，不再提升。\n- 退款：按 **200 退款金币 = 3 财富值**扣除。\n\n出处：`vip.logic-wealth`（财富值与周期）、`vip.flow-main`（总流程）、`vip.logic-cycle`（升级、保级、降级、退款）。\n\n补充：各等级财富档位数字原文未给出，`vip.scope` 明确「不覆盖后台 VIP 池字段表、财富值档位数字（原文未给出各等级财富表，不编造）」。",
+          "round_id": "lr-1a13e0ecca4-3e3fc454",
+          "exec_id": "r-mv93uhrt-47hn4a",
+          "version_no": 1,
+          "is_current": 0,
+          "completeness": "complete",
+          "client_request_id": null
+        },
+        {
+          "id": "m-1a13e0fab26-eea38863",
+          "conv_id": "c-1a13e0ecaa0-cabdf167",
+          "role": "assistant",
+          "content": "VIP 财富值计算方式（现行文档）：\n\n- 计量单位为财富值，来源为：商店充值、币商以及后续第三方充值得到的金币；运营后台加币且操作类型为「对掉单的用户补单」。比例 **200 金币 = 1 财富值**。其它得金币方式不加财富值（含非上述类型的后台加币、系统返币）。后台扣币不减财富值。达到最高等级保级线后财富值停在保级线，不再提升。（vip.logic-wealth）\n- 总流程同口径：商店充值、币商或补单类加币按 **200 金币 = 1 财富值**计入 VIP。（vip.flow-main）\n- 退款：按 **200 退款金币 = 3 财富值**扣除。（vip.logic-cycle）\n\n出处：vip.logic-wealth、vip.flow-main、vip.logic-cycle。",
+          "round_id": "lr-1a13e0ecca4-3e3fc454",
+          "exec_id": "r-mv93vlee-0m690u",
+          "version_no": 2,
+          "is_current": 1,
+          "completeness": "complete",
+          "client_request_id": null
+        }
+      ],
+      "executions": [
+        {
+          "round_id": "r-mv93uhrt-47hn4a",
+          "conv_id": "c-1a13e0ecaa0-cabdf167",
+          "logical_round_id": "lr-1a13e0ecca4-3e3fc454",
+          "status": "success",
+          "exec_state": "completed",
+          "biz_result": "answered",
+          "check_status": "pass",
+          "msg_save": "saved",
+          "runtime_save": "saved",
+          "error_type": null,
+          "created_at": "2026-10-15 05:35:19.703000",
+          "updated_at": "2026-10-15 05:35:25.555000",
+          "op_type": "send",
+          "answer_process": {
+            "state": "completed",
+            "steps": [
+              {
+                "id": "1",
+                "stage": "route",
+                "state": "done",
+                "title": "理解问题",
+                "details": [
+                  "本轮识别为：知识查询。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "2",
+                "stage": "task_prep",
+                "state": "done",
+                "title": "梳理本轮任务",
+                "details": [
+                  "查询 VIP 财富值的计算方式，并给出出处",
+                  "回答要求：只按现行文档简要回答，并给出出处。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "3",
+                "stage": "rewrite",
+                "state": "done",
+                "title": "明确检索问题",
+                "details": [
+                  "本轮查询：VIP 财富值的计算方式是什么？请给出出处。",
+                  "涉及范围：用户VIP"
+                ],
+                "sources": []
+              },
+              {
+                "id": "4",
+                "stage": "retrieve",
+                "state": "done",
+                "title": "查找相关资料",
+                "details": [
+                  "找到 64 个候选片段，涉及 19 份文档。",
+                  "候选片段将继续筛选，尚不代表已支持全部结论。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "5",
+                "stage": "rerank",
+                "state": "done",
+                "title": "筛选参考依据",
+                "details": [
+                  "本轮选用 16 个参考片段，来自 7 份文档。"
+                ],
+                "sources": [
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-wealth",
+                    "heading": "财富值与周期",
+                    "chunk_id": "vip.logic-wealth",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "9d7f6755d751718b9a0d587ac45e7d4f7100e124b1fe26a399404db6fd103e2e"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "flow-main",
+                    "heading": "总流程",
+                    "chunk_id": "vip.flow-main",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "98b7ec52aa4a092a1afbee0893cf55a4430802c5deee927a6023e1124a0d450b"
+                  },
+                  {
+                    "path": "prd/design/admin/brief/current.md",
+                    "anchor": "admin-vip",
+                    "heading": "VIP 功能后台",
+                    "chunk_id": "admin.vip",
+                    "collection": "hayyo-admin",
+                    "feature_id": "admin",
+                    "content_hash": "b0b5699a644099df71ac4c740a8e4ed23849eaf19d3c135ee11393e0b739f26a"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-pretty",
+                    "heading": "靓号",
+                    "chunk_id": "vip.logic-pretty",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "7c46e29c93d8d26c85cfae7c9848bc9e11e7b24fbd0347f186612a5039a3983e"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-cycle",
+                    "heading": "升级、保级、降级、退款",
+                    "chunk_id": "vip.logic-cycle",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "5ad63d06a502559e6462e4bbe78b01e292fb8a7a01c8f0b16a7a192cb0a5263c"
+                  },
+                  {
+                    "path": "prd/design/coupon/brief/current.md",
+                    "anchor": "logic-vip-trial",
+                    "heading": "VIP 体验券使用",
+                    "chunk_id": "coupon.logic-vip-trial",
+                    "collection": "hayyo-client",
+                    "feature_id": "coupon",
+                    "content_hash": "d3a90055fdb81074a68674edacb121bdb953d9f5a5a648d4de7a513f48233220"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "page-home",
+                    "heading": "Me 入口与 VIP 主页",
+                    "chunk_id": "vip.page-home",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "99583c8325c8b3059feb5530fe801fbaf9944801211db655486a77af791573c6"
+                  },
+                  {
+                    "path": "prd/design/user-level/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "user-level.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "user-level",
+                    "content_hash": "9f77248e0a73150e0f37a4ec0c9bfb0a31bd3ab22c8035e64b257531ca69c1dc"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "vip.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "12783032026a8e877d6b0fea9a1732b37281654238b4abfd9fb299d5e1db1fb7"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "admin-impact",
+                    "heading": "后台影响",
+                    "chunk_id": "vip.admin-impact",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "9bb664de1ab6b57150e503f8b3f4e78ffc50aa67ff476d830b8d296cb05f55a3"
+                  },
+                  {
+                    "path": "prd/design/ranking/brief/current.md",
+                    "anchor": "logic-platform",
+                    "heading": "平台榜",
+                    "chunk_id": "ranking.logic-platform",
+                    "collection": "hayyo-client",
+                    "feature_id": "ranking",
+                    "content_hash": "fe356abe190f432c72fe3fc2a1e9a9572ad9946fbe9967bc16a0902365da6641"
+                  },
+                  {
+                    "path": "prd/design/yallapay/brief/current.md",
+                    "anchor": "logic-pay",
+                    "heading": "佣金与到账",
+                    "chunk_id": "yallapay.logic-pay",
+                    "collection": "hayyo-client",
+                    "feature_id": "yallapay",
+                    "content_hash": "ec59580377932d8bd86304c3f15cb494fb90c4bd9e309856fadd4aa1d434d9b8"
+                  },
+                  {
+                    "path": "prd/design/coupon/brief/current.md",
+                    "anchor": "page-vip",
+                    "heading": "VIP 页状态",
+                    "chunk_id": "coupon.page-vip",
+                    "collection": "hayyo-client",
+                    "feature_id": "coupon",
+                    "content_hash": "d02c3bcad836f94e551b0bddfe62d937639fa42d01f7422565f5c3c39c919a09"
+                  },
+                  {
+                    "path": "prd/design/admin/brief/current.md",
+                    "anchor": "admin-payout",
+                    "heading": "积分与提现",
+                    "chunk_id": "admin.payout",
+                    "collection": "hayyo-admin",
+                    "feature_id": "admin",
+                    "content_hash": "0192b65f01db273a3ce00a417d7b725a701ec63c2af21a3464d965f2a17bfd15"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-notify",
+                    "heading": "通知与全服横幅",
+                    "chunk_id": "vip.logic-notify",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "de0fe0c8beccfb28270bd226efebfa11efc36342e84da260ea36eea380103145"
+                  },
+                  {
+                    "path": "prd/design/referral/brief/current.md",
+                    "anchor": "page-personal-on",
+                    "heading": "已开通个人页",
+                    "chunk_id": "referral.page-personal-on",
+                    "collection": "hayyo-client",
+                    "feature_id": "referral",
+                    "content_hash": "befcd9966ba81fccaeb97eda6c52810be12e8c4b68cde8985b3d18e2e89404aa"
+                  }
+                ]
+              },
+              {
+                "id": "6",
+                "stage": "generate",
+                "state": "done",
+                "title": "组织回答",
+                "details": [
+                  "已依据本轮选用的资料生成回答草稿。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "7",
+                "stage": "check",
+                "state": "done",
+                "title": "核对回答与原文",
+                "details": [
+                  "已完成本轮回答与所选原文的核对。"
+                ],
+                "sources": []
+              }
+            ],
+            "exec_id": "r-mv93uhrt-47hn4a",
+            "summary": "已完成",
+            "version": 1,
+            "document_count": 7
+          },
+          "llm_requests": {
+            "ver": "llm-requests-v1",
+            "domain": "production",
+            "coverage": "complete",
+            "identity": {
+              "conv_id": "c-1a13e0ecaa0-cabdf167",
+              "exec_id": "r-mv93uhrt-47hn4a",
+              "user_msg_id": "m-1a13e0ecca4-b0357ac9",
+              "logical_round_id": "lr-1a13e0ecca4-3e3fc454"
+            },
+            "requests": [
+              {
+                "ver": "llm-request-v1",
+                "stage": "router",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 566,
+                  "total_tokens": 606,
+                  "output_tokens": 40
+                },
+                "schema": "router-v3",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 384
+                  },
+                  "prompt_cache_hit_tokens": 384,
+                  "prompt_cache_miss_tokens": 182
+                },
+                "step_id": "r-mv93uhrt-47hn4a:1",
+                "ended_at": "2026-10-15T05:35:20.600951+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "execution_preparation",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 866,
+                "error_code": null,
+                "request_id": "req-4fcf648bd3504939849906db6c919a65",
+                "started_at": "2026-10-15T05:35:19.734528+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "b20aad67b0fee798d8a0bf7aa6f840cc1d2f96a6f7fb189c7b6deabcd547c1f1",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "462fcaaf-1453-4b5a-9193-91169dd314ce"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "task_prep",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 1706,
+                  "total_tokens": 1848,
+                  "output_tokens": 142
+                },
+                "schema": "task-prep-v2",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 1536
+                  },
+                  "prompt_cache_hit_tokens": 1536,
+                  "prompt_cache_miss_tokens": 170
+                },
+                "step_id": "r-mv93uhrt-47hn4a:2",
+                "ended_at": "2026-10-15T05:35:21.766294+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "execution_preparation",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 1152,
+                "error_code": null,
+                "request_id": "req-5511ae7c420b4442a75d70f7dbcfa7f8",
+                "started_at": "2026-10-15T05:35:20.614599+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "375dc9814a8294af5e5b5b5c27fa45f3d79a7e550121c8be82d470b92c856ef7",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "2cd8bfd2-8d4a-4c73-94ff-10ccb8a06686"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "rewrite",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 1450,
+                  "total_tokens": 1533,
+                  "output_tokens": 83
+                },
+                "schema": "rewrite-v4",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 1024
+                  },
+                  "prompt_cache_hit_tokens": 1024,
+                  "prompt_cache_miss_tokens": 426
+                },
+                "step_id": "r-mv93uhrt-47hn4a:3",
+                "ended_at": "2026-10-15T05:35:22.585431+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 767,
+                "error_code": null,
+                "request_id": "req-1df5cf7e41974f78894cc83ec0aead2f",
+                "started_at": "2026-10-15T05:35:21.818170+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "d2c50ffcd98e18aed0dfd34db5b62519941f210d1b7035526194dabd25298952",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "8aa74cf1-e4a9-4091-ab4f-5e72c4179a80"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "generate",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 6448,
+                  "total_tokens": 6672,
+                  "output_tokens": 224
+                },
+                "schema": "plain-text-v1",
+                "shared": false,
+                "stream": true,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 384
+                  },
+                  "prompt_cache_hit_tokens": 384,
+                  "prompt_cache_miss_tokens": 6064
+                },
+                "step_id": "r-mv93uhrt-47hn4a:4",
+                "ended_at": "2026-10-15T05:35:24.677179+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 1359,
+                "error_code": null,
+                "request_id": "req-51e71fcf02224054b90299a181d17f4a",
+                "started_at": "2026-10-15T05:35:23.317888+00:00",
+                "http_status": 200,
+                "stream_done": true,
+                "usage_status": "complete",
+                "prompt_sha256": "1e2b2b3d070535fee3d3f76dbe6692624f5bb813b2daa0f59acfba0ace7613b8",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "608220e4-2d7c-4d7b-857e-41d7a82da319"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "check",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 7925,
+                  "total_tokens": 7940,
+                  "output_tokens": 15
+                },
+                "schema": "check-v2",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 2304
+                  },
+                  "prompt_cache_hit_tokens": 2304,
+                  "prompt_cache_miss_tokens": 5621
+                },
+                "step_id": "r-mv93uhrt-47hn4a:5",
+                "ended_at": "2026-10-15T05:35:25.525161+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 830,
+                "error_code": null,
+                "request_id": "req-e6e819afee2f4ceebe7bc6521b40cb7b",
+                "started_at": "2026-10-15T05:35:24.695264+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "9a42291466f285c696e81981dc66918b193102f1a77e4ad7dc48909cf50b7e9c",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "ec8ec8eb-4ae0-449c-aa6d-8b58de24266d"
+              }
+            ],
+            "persistence": "saved",
+            "stop_reason": "completed"
+          },
+          "call_usage": {
+            "check": 1,
+            "memory": 0,
+            "recall": 0,
+            "repair": 0,
+            "router": 1,
+            "clarify": 0,
+            "rewrite": 1,
+            "generate": 1,
+            "smalltalk": 0,
+            "task_prep": 1
+          },
+          "reply": null,
+          "final_text": null
+        },
+        {
+          "round_id": "r-mv93vlee-0m690u",
+          "conv_id": "c-1a13e0ecaa0-cabdf167",
+          "logical_round_id": "lr-1a13e0ecca4-3e3fc454",
+          "status": "success",
+          "exec_state": "completed",
+          "biz_result": "answered",
+          "check_status": "pass",
+          "msg_save": "saved",
+          "runtime_save": "saved",
+          "error_type": null,
+          "created_at": "2026-10-15 05:36:11.060000",
+          "updated_at": "2026-10-15 05:36:16.684000",
+          "op_type": "refresh",
+          "answer_process": {
+            "state": "completed",
+            "steps": [
+              {
+                "id": "1",
+                "stage": "route",
+                "state": "done",
+                "title": "理解问题",
+                "details": [
+                  "本轮识别为：知识查询。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "2",
+                "stage": "task_prep",
+                "state": "done",
+                "title": "梳理本轮任务",
+                "details": [
+                  "查询VIP财富值的计算方式，并给出出处",
+                  "回答要求：只按现行文档简要回答，并给出处。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "3",
+                "stage": "rewrite",
+                "state": "done",
+                "title": "明确检索问题",
+                "details": [
+                  "本轮查询：VIP财富值的计算方式是什么？请只按现行文档简要回答，并给出出处。",
+                  "涉及范围：用户VIP"
+                ],
+                "sources": []
+              },
+              {
+                "id": "4",
+                "stage": "retrieve",
+                "state": "done",
+                "title": "查找相关资料",
+                "details": [
+                  "找到 64 个候选片段，涉及 21 份文档。",
+                  "候选片段将继续筛选，尚不代表已支持全部结论。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "5",
+                "stage": "rerank",
+                "state": "done",
+                "title": "筛选参考依据",
+                "details": [
+                  "本轮选用 16 个参考片段，来自 7 份文档。"
+                ],
+                "sources": [
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-wealth",
+                    "heading": "财富值与周期",
+                    "chunk_id": "vip.logic-wealth",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "9d7f6755d751718b9a0d587ac45e7d4f7100e124b1fe26a399404db6fd103e2e"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "flow-main",
+                    "heading": "总流程",
+                    "chunk_id": "vip.flow-main",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "98b7ec52aa4a092a1afbee0893cf55a4430802c5deee927a6023e1124a0d450b"
+                  },
+                  {
+                    "path": "prd/design/admin/brief/current.md",
+                    "anchor": "admin-vip",
+                    "heading": "VIP 功能后台",
+                    "chunk_id": "admin.vip",
+                    "collection": "hayyo-admin",
+                    "feature_id": "admin",
+                    "content_hash": "b0b5699a644099df71ac4c740a8e4ed23849eaf19d3c135ee11393e0b739f26a"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-pretty",
+                    "heading": "靓号",
+                    "chunk_id": "vip.logic-pretty",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "7c46e29c93d8d26c85cfae7c9848bc9e11e7b24fbd0347f186612a5039a3983e"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-cycle",
+                    "heading": "升级、保级、降级、退款",
+                    "chunk_id": "vip.logic-cycle",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "5ad63d06a502559e6462e4bbe78b01e292fb8a7a01c8f0b16a7a192cb0a5263c"
+                  },
+                  {
+                    "path": "prd/design/coupon/brief/current.md",
+                    "anchor": "logic-vip-trial",
+                    "heading": "VIP 体验券使用",
+                    "chunk_id": "coupon.logic-vip-trial",
+                    "collection": "hayyo-client",
+                    "feature_id": "coupon",
+                    "content_hash": "d3a90055fdb81074a68674edacb121bdb953d9f5a5a648d4de7a513f48233220"
+                  },
+                  {
+                    "path": "prd/design/user-level/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "user-level.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "user-level",
+                    "content_hash": "9f77248e0a73150e0f37a4ec0c9bfb0a31bd3ab22c8035e64b257531ca69c1dc"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "page-home",
+                    "heading": "Me 入口与 VIP 主页",
+                    "chunk_id": "vip.page-home",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "99583c8325c8b3059feb5530fe801fbaf9944801211db655486a77af791573c6"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "vip.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "12783032026a8e877d6b0fea9a1732b37281654238b4abfd9fb299d5e1db1fb7"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "admin-impact",
+                    "heading": "后台影响",
+                    "chunk_id": "vip.admin-impact",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "9bb664de1ab6b57150e503f8b3f4e78ffc50aa67ff476d830b8d296cb05f55a3"
+                  },
+                  {
+                    "path": "prd/design/yallapay/brief/current.md",
+                    "anchor": "logic-pay",
+                    "heading": "佣金与到账",
+                    "chunk_id": "yallapay.logic-pay",
+                    "collection": "hayyo-client",
+                    "feature_id": "yallapay",
+                    "content_hash": "ec59580377932d8bd86304c3f15cb494fb90c4bd9e309856fadd4aa1d434d9b8"
+                  },
+                  {
+                    "path": "prd/design/admin/brief/current.md",
+                    "anchor": "admin-payout",
+                    "heading": "积分与提现",
+                    "chunk_id": "admin.payout",
+                    "collection": "hayyo-admin",
+                    "feature_id": "admin",
+                    "content_hash": "0192b65f01db273a3ce00a417d7b725a701ec63c2af21a3464d965f2a17bfd15"
+                  },
+                  {
+                    "path": "prd/design/ranking/brief/current.md",
+                    "anchor": "logic-platform",
+                    "heading": "平台榜",
+                    "chunk_id": "ranking.logic-platform",
+                    "collection": "hayyo-client",
+                    "feature_id": "ranking",
+                    "content_hash": "fe356abe190f432c72fe3fc2a1e9a9572ad9946fbe9967bc16a0902365da6641"
+                  },
+                  {
+                    "path": "prd/design/coupon/brief/current.md",
+                    "anchor": "page-vip",
+                    "heading": "VIP 页状态",
+                    "chunk_id": "coupon.page-vip",
+                    "collection": "hayyo-client",
+                    "feature_id": "coupon",
+                    "content_hash": "d02c3bcad836f94e551b0bddfe62d937639fa42d01f7422565f5c3c39c919a09"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-perk",
+                    "heading": "权益",
+                    "chunk_id": "vip.logic-perk",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "abb7a8ee9f2e146ebee8a8c0936f402385e25e7d6d12191ed355a35a87cddd1b"
+                  },
+                  {
+                    "path": "prd/design/referral/brief/current.md",
+                    "anchor": "page-personal-on",
+                    "heading": "已开通个人页",
+                    "chunk_id": "referral.page-personal-on",
+                    "collection": "hayyo-client",
+                    "feature_id": "referral",
+                    "content_hash": "befcd9966ba81fccaeb97eda6c52810be12e8c4b68cde8985b3d18e2e89404aa"
+                  }
+                ]
+              },
+              {
+                "id": "6",
+                "stage": "generate",
+                "state": "done",
+                "title": "组织回答",
+                "details": [
+                  "已依据本轮选用的资料生成回答草稿。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "7",
+                "stage": "check",
+                "state": "done",
+                "title": "核对回答与原文",
+                "details": [
+                  "已完成本轮回答与所选原文的核对。"
+                ],
+                "sources": []
+              }
+            ],
+            "exec_id": "r-mv93vlee-0m690u",
+            "summary": "已完成",
+            "version": 1,
+            "document_count": 7
+          },
+          "llm_requests": {
+            "ver": "llm-requests-v1",
+            "domain": "production",
+            "coverage": "complete",
+            "identity": {
+              "conv_id": "c-1a13e0ecaa0-cabdf167",
+              "exec_id": "r-mv93vlee-0m690u",
+              "user_msg_id": "m-1a13e0ecca4-b0357ac9",
+              "logical_round_id": "lr-1a13e0ecca4-3e3fc454"
+            },
+            "requests": [
+              {
+                "ver": "llm-request-v1",
+                "stage": "router",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 566,
+                  "total_tokens": 607,
+                  "output_tokens": 41
+                },
+                "schema": "router-v3",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 384
+                  },
+                  "prompt_cache_hit_tokens": 384,
+                  "prompt_cache_miss_tokens": 182
+                },
+                "step_id": "r-mv93vlee-0m690u:1",
+                "ended_at": "2026-10-15T05:36:11.935795+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "execution_preparation",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 842,
+                "error_code": null,
+                "request_id": "req-5c1c048b491e49719fe1f2ef74ece17b",
+                "started_at": "2026-10-15T05:36:11.093567+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "b20aad67b0fee798d8a0bf7aa6f840cc1d2f96a6f7fb189c7b6deabcd547c1f1",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "73348092-9544-441f-b52b-d107c7d8a943"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "task_prep",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 1706,
+                  "total_tokens": 1850,
+                  "output_tokens": 144
+                },
+                "schema": "task-prep-v2",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 1536
+                  },
+                  "prompt_cache_hit_tokens": 1536,
+                  "prompt_cache_miss_tokens": 170
+                },
+                "step_id": "r-mv93vlee-0m690u:2",
+                "ended_at": "2026-10-15T05:36:12.853873+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "execution_preparation",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 905,
+                "error_code": null,
+                "request_id": "req-e5eace80f02949fda3e27cdb037cf10d",
+                "started_at": "2026-10-15T05:36:11.948769+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "375dc9814a8294af5e5b5b5c27fa45f3d79a7e550121c8be82d470b92c856ef7",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "7799afc7-3ef1-47cb-998e-0a1f4baf5291"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "rewrite",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 1454,
+                  "total_tokens": 1544,
+                  "output_tokens": 90
+                },
+                "schema": "rewrite-v4",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 1024
+                  },
+                  "prompt_cache_hit_tokens": 1024,
+                  "prompt_cache_miss_tokens": 430
+                },
+                "step_id": "r-mv93vlee-0m690u:3",
+                "ended_at": "2026-10-15T05:36:13.787195+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 892,
+                "error_code": null,
+                "request_id": "req-530e505a1b4d470eabc53f44b6dd9a91",
+                "started_at": "2026-10-15T05:36:12.895508+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "d2c50ffcd98e18aed0dfd34db5b62519941f210d1b7035526194dabd25298952",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "5aae89c7-d9cb-4331-b061-024de9ef687b"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "generate",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 7159,
+                  "total_tokens": 7356,
+                  "output_tokens": 197
+                },
+                "schema": "plain-text-v1",
+                "shared": false,
+                "stream": true,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 384
+                  },
+                  "prompt_cache_hit_tokens": 384,
+                  "prompt_cache_miss_tokens": 6775
+                },
+                "step_id": "r-mv93vlee-0m690u:4",
+                "ended_at": "2026-10-15T05:36:16.041055+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 1291,
+                "error_code": null,
+                "request_id": "req-df529fd72b354ba98efcf79f80c1176a",
+                "started_at": "2026-10-15T05:36:14.750425+00:00",
+                "http_status": 200,
+                "stream_done": true,
+                "usage_status": "complete",
+                "prompt_sha256": "1e2b2b3d070535fee3d3f76dbe6692624f5bb813b2daa0f59acfba0ace7613b8",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "dc4908f8-864c-4742-9952-ce184e5d2d18"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "check",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 8601,
+                  "total_tokens": 8616,
+                  "output_tokens": 15
+                },
+                "schema": "check-v2",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 2304
+                  },
+                  "prompt_cache_hit_tokens": 2304,
+                  "prompt_cache_miss_tokens": 6297
+                },
+                "step_id": "r-mv93vlee-0m690u:5",
+                "ended_at": "2026-10-15T05:36:16.653405+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 598,
+                "error_code": null,
+                "request_id": "req-939b6a90c8e04a4b9d59ae94e7296668",
+                "started_at": "2026-10-15T05:36:16.056355+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "9a42291466f285c696e81981dc66918b193102f1a77e4ad7dc48909cf50b7e9c",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "b1db2555-2a87-4c42-84f9-f5611be97055"
+              }
+            ],
+            "persistence": "saved",
+            "stop_reason": "completed"
+          },
+          "call_usage": {
+            "check": 1,
+            "memory": 0,
+            "recall": 0,
+            "repair": 0,
+            "router": 1,
+            "clarify": 0,
+            "rewrite": 1,
+            "generate": 1,
+            "smalltalk": 0,
+            "task_prep": 1
+          },
+          "reply": null,
+          "final_text": null
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "conv_id": "c-1a13e0ece83-6bc58e23",
+      "runtime": {
+        "run_exec_id": null,
+        "run_until": null,
+        "save_block_exec_id": null,
+        "last_seq": 3
+      },
+      "messages": [
+        {
+          "id": "m-1a13e0ef39a-623ddf98",
+          "conv_id": "c-1a13e0ece83-6bc58e23",
+          "role": "user",
+          "content": "【并发复验B-20261015】用户头像和昵称的修改限制是什么？请只按现行文档简要回答，并给出处。",
+          "round_id": "lr-1a13e0ef39a-bf63ddb4",
+          "exec_id": "r-mv93upge-er7jbr",
+          "version_no": null,
+          "is_current": 1,
+          "completeness": "complete",
+          "client_request_id": "q-mv93upge-ir085e"
+        },
+        {
+          "id": "m-1a13e0f0f10-7b23c1a3",
+          "conv_id": "c-1a13e0ece83-6bc58e23",
+          "role": "assistant",
+          "content": "现行文档中，与用户头像、昵称修改限制直接相关的规则如下：\n\n**头像**\n- 头像页：当前头像；系统头像 12 个可勾选；新注册未改头像默认第一个。自定义须相册 / 相机权限，失败引导去系统设置。选图或拍照后裁剪，自定义上传尽量压到 1M，鉴黄违规 toast「很抱歉，您上传的照片违规，请重新上传！」成功「保存成功！」VIP2 及以上可走动态 GIF（见用户 VIP），本页不重写权益判断。出处：profile.page-edit\n- 头像、昵称、用户名、简介打开二级页单项保存。出处：profile.logic-gender\n- 后台 Reset：重置头像为系统头像、昵称为 `player`+{XID}、个签置空；须选重置理由。出处：admin.users-list\n- 后台惩罚消息文案类型含：用户头像/昵称/签名修改限制；重置用户签名、头像、用户名。出处：admin.msg\n\n**昵称**\n- 默认昵称前缀 `player`，最长 24 字符。出处：profile.logic-gender\n- 昵称页最多 24 字、不换行。出处：profile.page-edit\n- 昵称 / 简介：空或全空格 toast「输入的信息不能为空」；敏感词 toast「不可使用敏感词！」；无敏感词 toast「资料保存成功！」并返回。未变更则保存置灰。返回时有变更弹「是否保存所有编辑？」出处：profile.logic-gender\n- 后台 modify：昵称最长 24 字符。出处：admin.users-list\n\n**其他相关限制**\n- 封禁、冻币、禁言、停用期内不可改资料。出处：profile.admin-impact\n- 编辑用户名 / 简介 / 房间名 / 简介含屏蔽词则不可提交，toast「内容中含有敏感词」。出处：infra.logic-risk\n\n以上为现行文档中关于头像与昵称修改限制的规定。",
+          "round_id": "lr-1a13e0ef39a-bf63ddb4",
+          "exec_id": "r-mv93upge-er7jbr",
+          "version_no": 1,
+          "is_current": 0,
+          "completeness": "complete",
+          "client_request_id": null
+        },
+        {
+          "id": "m-1a13e0fafc0-e4a33cba",
+          "conv_id": "c-1a13e0ece83-6bc58e23",
+          "role": "assistant",
+          "content": "现行文档中，用户头像和昵称的修改限制如下：\n\n- **头像**：资料编辑页可选系统头像 12 个（新注册未改头像默认第一个）；自定义头像须相册/相机权限，选图或拍照后裁剪，自定义上传尽量压到 1M；鉴黄违规 toast「很抱歉，您上传的照片违规，请重新上传！」，成功「保存成功！」。VIP2 及以上可走动态 GIF（权益判断见用户 VIP）。出处：profile.page-edit。\n- **昵称**：昵称页最多 24 字、不换行；默认昵称前缀 `player`，最长 24 字符。昵称/简介为空或全空格 toast「输入的信息不能为空」；含敏感词 toast「不可使用敏感词！」；无敏感词 toast「资料保存成功！」并返回；未变更则保存置灰。出处：profile.logic-gender、profile.page-edit。\n- **后台重置**：后台 Reset 可将头像重置为系统头像、昵称为 `player`+{XID}、个签置空，须选重置理由。出处：admin.users-list。\n- **停用期**：账号停用 30 天内个人信息匿名化，昵称变默认、头像变随机默认头像。出处：profile.logic-delete。\n\n补充：编辑页点性别 toast「性别不支持修改」，性别选后不可改（profile.logic-gender）。头像框排序与时长配置不在 profile 本文展开（profile.admin-impact）。",
+          "round_id": "lr-1a13e0ef39a-bf63ddb4",
+          "exec_id": "r-mv93vm1x-8f84qx",
+          "version_no": 2,
+          "is_current": 1,
+          "completeness": "complete",
+          "client_request_id": null
+        }
+      ],
+      "executions": [
+        {
+          "round_id": "r-mv93upge-er7jbr",
+          "conv_id": "c-1a13e0ece83-6bc58e23",
+          "logical_round_id": "lr-1a13e0ef39a-bf63ddb4",
+          "status": "success",
+          "exec_state": "completed",
+          "biz_result": "answered",
+          "check_status": "pass",
+          "msg_save": "saved",
+          "runtime_save": "saved",
+          "error_type": null,
+          "created_at": "2026-10-15 05:35:29.673000",
+          "updated_at": "2026-10-15 05:35:36.724000",
+          "op_type": "send",
+          "answer_process": {
+            "state": "completed",
+            "steps": [
+              {
+                "id": "1",
+                "stage": "route",
+                "state": "done",
+                "title": "理解问题",
+                "details": [
+                  "本轮识别为：知识查询。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "2",
+                "stage": "task_prep",
+                "state": "done",
+                "title": "梳理本轮任务",
+                "details": [
+                  "查询用户头像和昵称的修改限制，并给出处",
+                  "回答要求：只按现行文档简要回答，并给出处"
+                ],
+                "sources": []
+              },
+              {
+                "id": "3",
+                "stage": "rewrite",
+                "state": "done",
+                "title": "明确检索问题",
+                "details": [
+                  "本轮查询：现行文档中关于用户头像和昵称修改限制的规定是什么？请给出出处。",
+                  "涉及范围：个人中心"
+                ],
+                "sources": []
+              },
+              {
+                "id": "4",
+                "stage": "retrieve",
+                "state": "done",
+                "title": "查找相关资料",
+                "details": [
+                  "找到 64 个候选片段，涉及 18 份文档。",
+                  "候选片段将继续筛选，尚不代表已支持全部结论。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "5",
+                "stage": "rerank",
+                "state": "done",
+                "title": "筛选参考依据",
+                "details": [
+                  "本轮选用 16 个参考片段，来自 5 份文档。"
+                ],
+                "sources": [
+                  {
+                    "path": "prd/design/admin/brief/current.md",
+                    "anchor": "admin-msg",
+                    "heading": "消息管理",
+                    "chunk_id": "admin.msg",
+                    "collection": "hayyo-admin",
+                    "feature_id": "admin",
+                    "content_hash": "b9c1ff0872900fe28b5844a637be9f60bb929c9f40fa282a820eccccc8a0658b"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "logic-gender",
+                    "heading": "性别与资料",
+                    "chunk_id": "profile.logic-gender",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "831a9cf48028c40853565042803d3a7a247d563c12116dc59e7335966e0a088e"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "admin-impact",
+                    "heading": "后台影响",
+                    "chunk_id": "profile.admin-impact",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "700f008b02b0299afbe089f0d2cb8e573e674c45b96e1c809b6117cfc1175c2c"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "page-edit",
+                    "heading": "资料编辑",
+                    "chunk_id": "profile.page-edit",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "d954ab0ce7014e131923f130ae1bfc45fc0043f82d3d2d790658d13c2be133b0"
+                  },
+                  {
+                    "path": "prd/design/admin/brief/current.md",
+                    "anchor": "users-list",
+                    "heading": "用户列表",
+                    "chunk_id": "admin.users-list",
+                    "collection": "hayyo-admin",
+                    "feature_id": "admin",
+                    "content_hash": "99dafdcb794b4508c1cbe67a6f809582c67c6c82b5a68105bdc87f547f752949"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "profile.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "8daf196919247445b8aa52273e8ca343ac2def941ca018e7abe2725a47defcf7"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "page-me",
+                    "heading": "Me 与个人主页",
+                    "chunk_id": "profile.page-me",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "57064e85a15f41b41998eae2bf6cdcfd6fbc34a902b4ac53d74904601fc3316f"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "flow-main",
+                    "heading": "总流程",
+                    "chunk_id": "profile.flow-main",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "c3c8a8e7a3e35913ae8cf92671f336cd848ee0e83cee18a02dbe69637c828a76"
+                  },
+                  {
+                    "path": "prd/design/auth-login/brief/current.md",
+                    "anchor": "logic-password",
+                    "heading": "设密与建号",
+                    "chunk_id": "auth-login.logic-password",
+                    "collection": "hayyo-client",
+                    "feature_id": "auth-login",
+                    "content_hash": "b87d81d279fb3ad0bd4e08660552444bc58f4745dd9384ef5b145fbceef36cc0"
+                  },
+                  {
+                    "path": "prd/design/infra/brief/current.md",
+                    "anchor": "logic-risk",
+                    "heading": "退款、屏蔽与网页删号",
+                    "chunk_id": "infra.logic-risk",
+                    "collection": "hayyo-client",
+                    "feature_id": "infra",
+                    "content_hash": "49166be3affda24c02240034250705fed4b56f23f07080f84d4ec4e90c687a7c"
+                  },
+                  {
+                    "path": "prd/design/auth-login/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "auth-login.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "auth-login",
+                    "content_hash": "2d8da7b32cc36573a0fdc7959b185e4ec76cef3b53c10b6bf669eb1a1136ac99"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "logic-delete",
+                    "heading": "注销拦截与停用",
+                    "chunk_id": "profile.logic-delete",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "5b5b16019b00d79248b628649fbc4281f1795de640e8931442beeeabf6a849d6"
+                  },
+                  {
+                    "path": "prd/design/infra/brief/current.md",
+                    "anchor": "logic-inroom",
+                    "heading": "在房状态",
+                    "chunk_id": "infra.logic-inroom",
+                    "collection": "hayyo-client",
+                    "feature_id": "infra",
+                    "content_hash": "14c36e64b295f760d950160e267b037092f1c4cf353ac527e3c618b9825dafa4"
+                  },
+                  {
+                    "path": "prd/design/auth-login/brief/current.md",
+                    "anchor": "page-profile",
+                    "heading": "资料确认",
+                    "chunk_id": "auth-login.page-profile",
+                    "collection": "hayyo-client",
+                    "feature_id": "auth-login",
+                    "content_hash": "907c68b300280ff73a50302fd9d0d0e759d1260c633e85b4262442cf7ffd4c19"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-perk",
+                    "heading": "权益",
+                    "chunk_id": "vip.logic-perk",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "abb7a8ee9f2e146ebee8a8c0936f402385e25e7d6d12191ed355a35a87cddd1b"
+                  },
+                  {
+                    "path": "prd/design/infra/brief/current.md",
+                    "anchor": "logic-sms-region",
+                    "heading": "短信风控与国家语区",
+                    "chunk_id": "infra.logic-sms-region",
+                    "collection": "hayyo-client",
+                    "feature_id": "infra",
+                    "content_hash": "f839004f9a9116a0b5991504ef7f07d41b038424cb1bbfdfcb51ca9eff98421a"
+                  }
+                ]
+              },
+              {
+                "id": "6",
+                "stage": "generate",
+                "state": "done",
+                "title": "组织回答",
+                "details": [
+                  "已依据本轮选用的资料生成回答草稿。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "7",
+                "stage": "check",
+                "state": "done",
+                "title": "核对回答与原文",
+                "details": [
+                  "已完成本轮回答与所选原文的核对。"
+                ],
+                "sources": []
+              }
+            ],
+            "exec_id": "r-mv93upge-er7jbr",
+            "summary": "已完成",
+            "version": 1,
+            "document_count": 5
+          },
+          "llm_requests": {
+            "ver": "llm-requests-v1",
+            "domain": "production",
+            "coverage": "complete",
+            "identity": {
+              "conv_id": "c-1a13e0ece83-6bc58e23",
+              "exec_id": "r-mv93upge-er7jbr",
+              "user_msg_id": "m-1a13e0ef39a-623ddf98",
+              "logical_round_id": "lr-1a13e0ef39a-bf63ddb4"
+            },
+            "requests": [
+              {
+                "ver": "llm-request-v1",
+                "stage": "router",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 569,
+                  "total_tokens": 610,
+                  "output_tokens": 41
+                },
+                "schema": "router-v3",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 384
+                  },
+                  "prompt_cache_hit_tokens": 384,
+                  "prompt_cache_miss_tokens": 185
+                },
+                "step_id": "r-mv93upge-er7jbr:1",
+                "ended_at": "2026-10-15T05:35:30.376248+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "execution_preparation",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 666,
+                "error_code": null,
+                "request_id": "req-6652c3e204584e7196b87191fe9c5260",
+                "started_at": "2026-10-15T05:35:29.710658+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "b20aad67b0fee798d8a0bf7aa6f840cc1d2f96a6f7fb189c7b6deabcd547c1f1",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "2c18ca7e-a8b5-495b-b3ff-3b279e8c58f4"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "task_prep",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 1709,
+                  "total_tokens": 1858,
+                  "output_tokens": 149
+                },
+                "schema": "task-prep-v2",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 1536
+                  },
+                  "prompt_cache_hit_tokens": 1536,
+                  "prompt_cache_miss_tokens": 173
+                },
+                "step_id": "r-mv93upge-er7jbr:2",
+                "ended_at": "2026-10-15T05:35:31.452747+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "execution_preparation",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 1058,
+                "error_code": null,
+                "request_id": "req-20d25a96958b44519ea74d460dd19929",
+                "started_at": "2026-10-15T05:35:30.394752+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "375dc9814a8294af5e5b5b5c27fa45f3d79a7e550121c8be82d470b92c856ef7",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "23ce3ce1-ea9c-4e9f-925c-6cf20fb7aa3c"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "rewrite",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 1469,
+                  "total_tokens": 1556,
+                  "output_tokens": 87
+                },
+                "schema": "rewrite-v4",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 1024
+                  },
+                  "prompt_cache_hit_tokens": 1024,
+                  "prompt_cache_miss_tokens": 445
+                },
+                "step_id": "r-mv93upge-er7jbr:3",
+                "ended_at": "2026-10-15T05:35:32.599560+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 1103,
+                "error_code": null,
+                "request_id": "req-4130e06543cf4253a5ab8c9c504c790e",
+                "started_at": "2026-10-15T05:35:31.496529+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "d2c50ffcd98e18aed0dfd34db5b62519941f210d1b7035526194dabd25298952",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "edbbc6ec-b345-4d89-8915-73a0c65dd07a"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "generate",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 7676,
+                  "total_tokens": 8114,
+                  "output_tokens": 438
+                },
+                "schema": "plain-text-v1",
+                "shared": false,
+                "stream": true,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 384
+                  },
+                  "prompt_cache_hit_tokens": 384,
+                  "prompt_cache_miss_tokens": 7292
+                },
+                "step_id": "r-mv93upge-er7jbr:4",
+                "ended_at": "2026-10-15T05:35:35.856565+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 2465,
+                "error_code": null,
+                "request_id": "req-b2b2621e7d0541d7a2d52af704150e75",
+                "started_at": "2026-10-15T05:35:33.391287+00:00",
+                "http_status": 200,
+                "stream_done": true,
+                "usage_status": "complete",
+                "prompt_sha256": "1e2b2b3d070535fee3d3f76dbe6692624f5bb813b2daa0f59acfba0ace7613b8",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "787038e4-61cb-4e5d-82db-05066d0fd751"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "check",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 9366,
+                  "total_tokens": 9381,
+                  "output_tokens": 15
+                },
+                "schema": "check-v2",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 2304
+                  },
+                  "prompt_cache_hit_tokens": 2304,
+                  "prompt_cache_miss_tokens": 7062
+                },
+                "step_id": "r-mv93upge-er7jbr:5",
+                "ended_at": "2026-10-15T05:35:36.690412+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 815,
+                "error_code": null,
+                "request_id": "req-a5bdc5586b7f4fb39f774e9b2f913bb2",
+                "started_at": "2026-10-15T05:35:35.875133+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "9a42291466f285c696e81981dc66918b193102f1a77e4ad7dc48909cf50b7e9c",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "829eae4c-af30-4f7e-8f54-fb320ec76317"
+              }
+            ],
+            "persistence": "saved",
+            "stop_reason": "completed"
+          },
+          "call_usage": {
+            "check": 1,
+            "memory": 0,
+            "recall": 0,
+            "repair": 0,
+            "router": 1,
+            "clarify": 0,
+            "rewrite": 1,
+            "generate": 1,
+            "smalltalk": 0,
+            "task_prep": 1
+          },
+          "reply": null,
+          "final_text": null
+        },
+        {
+          "round_id": "r-mv93vm1x-8f84qx",
+          "conv_id": "c-1a13e0ece83-6bc58e23",
+          "logical_round_id": "lr-1a13e0ef39a-bf63ddb4",
+          "status": "success",
+          "exec_state": "completed",
+          "biz_result": "answered",
+          "check_status": "pass",
+          "msg_save": "saved",
+          "runtime_save": "saved",
+          "error_type": null,
+          "created_at": "2026-10-15 05:36:11.903000",
+          "updated_at": "2026-10-15 05:36:17.862000",
+          "op_type": "refresh",
+          "answer_process": {
+            "state": "completed",
+            "steps": [
+              {
+                "id": "1",
+                "stage": "route",
+                "state": "done",
+                "title": "理解问题",
+                "details": [
+                  "本轮识别为：知识查询。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "2",
+                "stage": "task_prep",
+                "state": "done",
+                "title": "梳理本轮任务",
+                "details": [
+                  "查询现行文档中用户头像和昵称的修改限制是什么，并给出处。",
+                  "回答要求：只按现行文档简要回答，并给出处。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "3",
+                "stage": "rewrite",
+                "state": "done",
+                "title": "明确检索问题",
+                "details": [
+                  "本轮查询：现行文档中用户头像和昵称的修改限制是什么？请给出出处。",
+                  "涉及范围：个人中心"
+                ],
+                "sources": []
+              },
+              {
+                "id": "4",
+                "stage": "retrieve",
+                "state": "done",
+                "title": "查找相关资料",
+                "details": [
+                  "找到 64 个候选片段，涉及 17 份文档。",
+                  "候选片段将继续筛选，尚不代表已支持全部结论。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "5",
+                "stage": "rerank",
+                "state": "done",
+                "title": "筛选参考依据",
+                "details": [
+                  "本轮选用 16 个参考片段，来自 6 份文档。"
+                ],
+                "sources": [
+                  {
+                    "path": "prd/design/admin/brief/current.md",
+                    "anchor": "admin-msg",
+                    "heading": "消息管理",
+                    "chunk_id": "admin.msg",
+                    "collection": "hayyo-admin",
+                    "feature_id": "admin",
+                    "content_hash": "b9c1ff0872900fe28b5844a637be9f60bb929c9f40fa282a820eccccc8a0658b"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "logic-gender",
+                    "heading": "性别与资料",
+                    "chunk_id": "profile.logic-gender",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "831a9cf48028c40853565042803d3a7a247d563c12116dc59e7335966e0a088e"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "page-edit",
+                    "heading": "资料编辑",
+                    "chunk_id": "profile.page-edit",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "d954ab0ce7014e131923f130ae1bfc45fc0043f82d3d2d790658d13c2be133b0"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "admin-impact",
+                    "heading": "后台影响",
+                    "chunk_id": "profile.admin-impact",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "700f008b02b0299afbe089f0d2cb8e573e674c45b96e1c809b6117cfc1175c2c"
+                  },
+                  {
+                    "path": "prd/design/admin/brief/current.md",
+                    "anchor": "users-list",
+                    "heading": "用户列表",
+                    "chunk_id": "admin.users-list",
+                    "collection": "hayyo-admin",
+                    "feature_id": "admin",
+                    "content_hash": "99dafdcb794b4508c1cbe67a6f809582c67c6c82b5a68105bdc87f547f752949"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "profile.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "8daf196919247445b8aa52273e8ca343ac2def941ca018e7abe2725a47defcf7"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "flow-main",
+                    "heading": "总流程",
+                    "chunk_id": "profile.flow-main",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "c3c8a8e7a3e35913ae8cf92671f336cd848ee0e83cee18a02dbe69637c828a76"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "page-me",
+                    "heading": "Me 与个人主页",
+                    "chunk_id": "profile.page-me",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "57064e85a15f41b41998eae2bf6cdcfd6fbc34a902b4ac53d74904601fc3316f"
+                  },
+                  {
+                    "path": "prd/design/auth-login/brief/current.md",
+                    "anchor": "logic-password",
+                    "heading": "设密与建号",
+                    "chunk_id": "auth-login.logic-password",
+                    "collection": "hayyo-client",
+                    "feature_id": "auth-login",
+                    "content_hash": "b87d81d279fb3ad0bd4e08660552444bc58f4745dd9384ef5b145fbceef36cc0"
+                  },
+                  {
+                    "path": "prd/design/infra/brief/current.md",
+                    "anchor": "logic-risk",
+                    "heading": "退款、屏蔽与网页删号",
+                    "chunk_id": "infra.logic-risk",
+                    "collection": "hayyo-client",
+                    "feature_id": "infra",
+                    "content_hash": "49166be3affda24c02240034250705fed4b56f23f07080f84d4ec4e90c687a7c"
+                  },
+                  {
+                    "path": "prd/design/auth-login/brief/current.md",
+                    "anchor": "page-profile",
+                    "heading": "资料确认",
+                    "chunk_id": "auth-login.page-profile",
+                    "collection": "hayyo-client",
+                    "feature_id": "auth-login",
+                    "content_hash": "907c68b300280ff73a50302fd9d0d0e759d1260c633e85b4262442cf7ffd4c19"
+                  },
+                  {
+                    "path": "prd/design/app-branding/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "app-branding.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "app-branding",
+                    "content_hash": "cbfe4abe4962a4d5a9a94af0439c0414f84d392c5b6b0d7f9d1623870be80e35"
+                  },
+                  {
+                    "path": "prd/design/auth-login/brief/current.md",
+                    "anchor": "scope",
+                    "heading": "范围",
+                    "chunk_id": "auth-login.scope",
+                    "collection": "hayyo-client",
+                    "feature_id": "auth-login",
+                    "content_hash": "2d8da7b32cc36573a0fdc7959b185e4ec76cef3b53c10b6bf669eb1a1136ac99"
+                  },
+                  {
+                    "path": "prd/design/profile/brief/current.md",
+                    "anchor": "logic-delete",
+                    "heading": "注销拦截与停用",
+                    "chunk_id": "profile.logic-delete",
+                    "collection": "hayyo-client",
+                    "feature_id": "profile",
+                    "content_hash": "5b5b16019b00d79248b628649fbc4281f1795de640e8931442beeeabf6a849d6"
+                  },
+                  {
+                    "path": "prd/design/vip/brief/current.md",
+                    "anchor": "logic-perk",
+                    "heading": "权益",
+                    "chunk_id": "vip.logic-perk",
+                    "collection": "hayyo-client",
+                    "feature_id": "vip",
+                    "content_hash": "abb7a8ee9f2e146ebee8a8c0936f402385e25e7d6d12191ed355a35a87cddd1b"
+                  },
+                  {
+                    "path": "prd/design/infra/brief/current.md",
+                    "anchor": "logic-inroom",
+                    "heading": "在房状态",
+                    "chunk_id": "infra.logic-inroom",
+                    "collection": "hayyo-client",
+                    "feature_id": "infra",
+                    "content_hash": "14c36e64b295f760d950160e267b037092f1c4cf353ac527e3c618b9825dafa4"
+                  }
+                ]
+              },
+              {
+                "id": "6",
+                "stage": "generate",
+                "state": "done",
+                "title": "组织回答",
+                "details": [
+                  "已依据本轮选用的资料生成回答草稿。"
+                ],
+                "sources": []
+              },
+              {
+                "id": "7",
+                "stage": "check",
+                "state": "done",
+                "title": "核对回答与原文",
+                "details": [
+                  "已完成本轮回答与所选原文的核对。"
+                ],
+                "sources": []
+              }
+            ],
+            "exec_id": "r-mv93vm1x-8f84qx",
+            "summary": "已完成",
+            "version": 1,
+            "document_count": 6
+          },
+          "llm_requests": {
+            "ver": "llm-requests-v1",
+            "domain": "production",
+            "coverage": "complete",
+            "identity": {
+              "conv_id": "c-1a13e0ece83-6bc58e23",
+              "exec_id": "r-mv93vm1x-8f84qx",
+              "user_msg_id": "m-1a13e0ef39a-623ddf98",
+              "logical_round_id": "lr-1a13e0ef39a-bf63ddb4"
+            },
+            "requests": [
+              {
+                "ver": "llm-request-v1",
+                "stage": "router",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 569,
+                  "total_tokens": 611,
+                  "output_tokens": 42
+                },
+                "schema": "router-v3",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 384
+                  },
+                  "prompt_cache_hit_tokens": 384,
+                  "prompt_cache_miss_tokens": 185
+                },
+                "step_id": "r-mv93vm1x-8f84qx:1",
+                "ended_at": "2026-10-15T05:36:12.662369+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "execution_preparation",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 731,
+                "error_code": null,
+                "request_id": "req-362f835e284549f68bb2dcf3c0036386",
+                "started_at": "2026-10-15T05:36:11.931115+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "b20aad67b0fee798d8a0bf7aa6f840cc1d2f96a6f7fb189c7b6deabcd547c1f1",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "1f61c19b-012d-4f26-a662-e2a9c23ceff2"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "task_prep",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 1709,
+                  "total_tokens": 1917,
+                  "output_tokens": 208
+                },
+                "schema": "task-prep-v2",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 1536
+                  },
+                  "prompt_cache_hit_tokens": 1536,
+                  "prompt_cache_miss_tokens": 173
+                },
+                "step_id": "r-mv93vm1x-8f84qx:2",
+                "ended_at": "2026-10-15T05:36:13.700938+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "execution_preparation",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 1018,
+                "error_code": null,
+                "request_id": "req-5c7577771ade4d7b9d4a4bb7df86fe43",
+                "started_at": "2026-10-15T05:36:12.683046+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "375dc9814a8294af5e5b5b5c27fa45f3d79a7e550121c8be82d470b92c856ef7",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "6cc5d4f9-bf46-4555-a583-c01ecf9ae26a"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "rewrite",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 1469,
+                  "total_tokens": 1556,
+                  "output_tokens": 87
+                },
+                "schema": "rewrite-v4",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 1024
+                  },
+                  "prompt_cache_hit_tokens": 1024,
+                  "prompt_cache_miss_tokens": 445
+                },
+                "step_id": "r-mv93vm1x-8f84qx:3",
+                "ended_at": "2026-10-15T05:36:14.500504+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 752,
+                "error_code": null,
+                "request_id": "req-a0e994635714451795defc78c9171497",
+                "started_at": "2026-10-15T05:36:13.748841+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "d2c50ffcd98e18aed0dfd34db5b62519941f210d1b7035526194dabd25298952",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "d226e976-84d7-498e-b36d-aba1e5aeabec"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "generate",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 7370,
+                  "total_tokens": 7691,
+                  "output_tokens": 321
+                },
+                "schema": "plain-text-v1",
+                "shared": false,
+                "stream": true,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 384
+                  },
+                  "prompt_cache_hit_tokens": 384,
+                  "prompt_cache_miss_tokens": 6986
+                },
+                "step_id": "r-mv93vm1x-8f84qx:4",
+                "ended_at": "2026-10-15T05:36:17.271713+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 2012,
+                "error_code": null,
+                "request_id": "req-2a049fcd6c2b47a7a4fce593c60b67c1",
+                "started_at": "2026-10-15T05:36:15.261533+00:00",
+                "http_status": 200,
+                "stream_done": true,
+                "usage_status": "complete",
+                "prompt_sha256": "1e2b2b3d070535fee3d3f76dbe6692624f5bb813b2daa0f59acfba0ace7613b8",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "94ca45a0-2b59-4fac-b297-9c8c21df0794"
+              },
+              {
+                "ver": "llm-request-v1",
+                "stage": "check",
+                "state": "succeeded",
+                "usage": {
+                  "input_tokens": 8947,
+                  "total_tokens": 8962,
+                  "output_tokens": 15
+                },
+                "schema": "check-v2",
+                "shared": false,
+                "stream": false,
+                "details": {
+                  "prompt_tokens_details": {
+                    "cached_tokens": 2304
+                  },
+                  "prompt_cache_hit_tokens": 2304,
+                  "prompt_cache_miss_tokens": 6643
+                },
+                "step_id": "r-mv93vm1x-8f84qx:5",
+                "ended_at": "2026-10-15T05:36:17.829894+00:00",
+                "provider": "api.deepseek.com",
+                "relation": "task_consumption",
+                "task_ids": [
+                  "T1"
+                ],
+                "elapsed_ms": 541,
+                "error_code": null,
+                "request_id": "req-86ee2e5f22d5406fb4687233bf274535",
+                "started_at": "2026-10-15T05:36:17.289354+00:00",
+                "http_status": 200,
+                "stream_done": false,
+                "usage_status": "complete",
+                "prompt_sha256": "9a42291466f285c696e81981dc66918b193102f1a77e4ad7dc48909cf50b7e9c",
+                "missing_reason": null,
+                "response_model": "deepseek-flash",
+                "requested_model": "deepseek-flash",
+                "provider_request_id": "788fb28a-e7ee-4d0c-883e-c0bba61d7c9b"
+              }
+            ],
+            "persistence": "saved",
+            "stop_reason": "completed"
+          },
+          "call_usage": {
+            "check": 1,
+            "memory": 0,
+            "recall": 0,
+            "repair": 0,
+            "router": 1,
+            "clarify": 0,
+            "rewrite": 1,
+            "generate": 1,
+            "smalltalk": 0,
+            "task_prep": 1
+          },
+          "reply": null,
+          "final_text": null
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "conv_id": "c-1a13e0ef709-0688b482",
+      "runtime": {
+        "run_exec_id": null,
+        "run_until": null,
+        "save_block_exec_id": null,
+        "last_seq": 0
+      },
+      "messages": [],
+      "executions": []
+    },
+    {
+      "label": "D",
+      "conv_id": "c-1a13e0f9bcf-51f72b4d",
+      "runtime": {
+        "run_exec_id": null,
+        "run_until": null,
+        "save_block_exec_id": null,
+        "last_seq": 0
+      },
+      "messages": [],
+      "executions": []
+    }
+  ]
+}
