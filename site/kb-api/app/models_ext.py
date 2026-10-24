@@ -2,6 +2,7 @@
 """DashScope embedding / 重排，DeepSeek 改写与流式回答。Key 为空时不打外网。"""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any, AsyncIterator
@@ -9,6 +10,7 @@ from typing import Any, AsyncIterator
 import httpx
 
 from . import settings
+from .llm_usage import Attempt
 
 log = logging.getLogger("kb-api.models")
 
@@ -124,96 +126,110 @@ class ModelClients:
     async def stream_chat(self, messages: list[dict], temperature: float) -> AsyncIterator[str]:
         if not settings.DEEPSEEK_API_KEY:
             raise ModelError("missing_key", "缺 Key：未配置 DEEPSEEK_API_KEY", 400)
-        async for part in self._stream(messages, temperature):
-            yield part
+        source = self._stream(messages, temperature)
+        try:
+            async for part in source:
+                yield part
+        finally:
+            await source.aclose()
 
     async def _chat(self, messages: list[dict], temperature: float, stream: bool) -> str:
         url = f"{settings.DEEPSEEK_BASE}/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {settings.DEEPSEEK_API_KEY}",
-            "Content-Type": "application/json",
-        }
-        payload: dict[str, Any] = {
-            "model": settings.LLM_MODEL,
-            "messages": messages,
-            "temperature": temperature,
-            "stream": False,
-            "thinking": {"type": "disabled"},
-        }
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+        headers = {"Authorization": f"Bearer {settings.DEEPSEEK_API_KEY}", "Content-Type": "application/json"}
+        payload = {"model": settings.LLM_MODEL, "messages": messages, "temperature": temperature,
+                   "stream": False, "thinking": {"type": "disabled"}}
+        # Preserve the existing single thinking-compatibility fallback.
+        for number in range(2):
+            attempt = Attempt(url, payload['model'], False)
+            state, error = 'failed', None
             try:
-                resp = await client.post(url, headers=headers, json=payload)
-            except httpx.HTTPError as exc:
-                raise ModelError("llm_fail", f"模型请求失败：{exc}", 502) from exc
-        if resp.status_code >= 400:
-            # 部分网关不认 thinking 字段，去掉再试一次
-            if resp.status_code == 400 and "thinking" in payload:
-                payload.pop("thinking", None)
                 async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
                     resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code >= 500:
-                raise ModelError("llm_fail", f"模型 {resp.status_code}", 502)
-            if resp.status_code >= 400:
-                raise ModelError("llm_fail", f"模型 {resp.status_code}: {resp.text[:200]}", resp.status_code)
-        data = resp.json()
-        try:
-            return data["choices"][0]["message"]["content"] or ""
-        except (KeyError, IndexError, TypeError) as exc:
-            raise ModelError("llm_fail", "模型返回无法解析", 502) from exc
+                attempt.response(resp)
+                try: data = resp.json()
+                except ValueError: data = {}
+                attempt.data(data)
+                if resp.status_code == 400 and number == 0:
+                    error = 'llm_fail'
+                    payload.pop('thinking', None)
+                    continue
+                if resp.status_code >= 400:
+                    raise ModelError('llm_fail', f'模型 {resp.status_code}', 502 if resp.status_code>=500 else resp.status_code)
+                try: content = data['choices'][0]['message']['content'] or ''
+                except (KeyError, IndexError, TypeError) as exc:
+                    raise ModelError('llm_fail', '模型返回无法解析', 502) from exc
+                state = 'succeeded'
+                return content
+            except (asyncio.CancelledError, GeneratorExit):
+                state, error = 'cancelled', 'cancelled'
+                raise
+            except httpx.TimeoutException as exc:
+                state, error = 'timed_out', 'llm_fail'
+                raise ModelError('llm_fail', '模型请求超时', 502) from exc
+            except httpx.HTTPError as exc:
+                error = 'llm_fail'
+                raise ModelError('llm_fail', f'模型请求失败：{exc}', 502) from exc
+            except ModelError as exc:
+                error = exc.code
+                raise
+            finally:
+                attempt.finish(state, error)
+        raise ModelError('llm_fail', '模型返回无法解析', 502)
 
     async def _stream(self, messages: list[dict], temperature: float) -> AsyncIterator[str]:
         url = f"{settings.DEEPSEEK_BASE}/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {settings.DEEPSEEK_API_KEY}",
-            "Content-Type": "application/json",
-        }
-        payload: dict[str, Any] = {
-            "model": settings.LLM_MODEL,
-            "messages": messages,
-            "temperature": temperature,
-            "stream": True,
-            "thinking": {"type": "disabled"},
-        }
+        headers = {"Authorization": f"Bearer {settings.DEEPSEEK_API_KEY}", "Content-Type": "application/json"}
+        payload = {"model": settings.LLM_MODEL, "messages": messages, "temperature": temperature,
+                   "stream": True, "thinking": {"type": "disabled"}, "stream_options": {"include_usage": True}}
         async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
-            try:
-                async with client.stream("POST", url, headers=headers, json=payload) as resp:
-                    if resp.status_code == 400:
-                        await resp.aread()
-                        payload.pop("thinking", None)
-                    elif resp.status_code >= 500:
-                        raise ModelError("gen_fail", f"生成 {resp.status_code}", 502)
-                    elif resp.status_code >= 400:
-                        text = (await resp.aread()).decode("utf-8", "ignore")
-                        raise ModelError("gen_fail", f"生成 {resp.status_code}: {text[:200]}", resp.status_code)
-                    if resp.status_code == 400:
-                        async with client.stream("POST", url, headers=headers, json=payload) as resp2:
-                            if resp2.status_code >= 500:
-                                raise ModelError("gen_fail", f"生成 {resp2.status_code}", 502)
-                            if resp2.status_code >= 400:
-                                text = (await resp2.aread()).decode("utf-8", "ignore")
-                                raise ModelError("gen_fail", f"生成 {resp2.status_code}: {text[:200]}", resp2.status_code)
-                            async for piece in self._iter_sse(resp2):
-                                yield piece
-                        return
-                    async for piece in self._iter_sse(resp):
-                        yield piece
-            except ModelError:
-                raise
-            except httpx.HTTPError as exc:
-                raise ModelError("gen_fail", f"生成请求失败：{exc}", 502) from exc
-
-    async def _iter_sse(self, resp: httpx.Response) -> AsyncIterator[str]:
-        async for line in resp.aiter_lines():
-            if not line:
-                continue
-            if line.startswith("data:"):
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
+            for number in range(2):
+                attempt = Attempt(url, payload['model'], True)
+                state, error = 'failed', None
                 try:
-                    obj = json.loads(data)
-                    delta = (((obj.get("choices") or [{}])[0]).get("delta") or {}).get("content") or ""
-                    if delta:
-                        yield delta
-                except json.JSONDecodeError:
-                    continue
+                    async with client.stream('POST', url, headers=headers, json=payload) as resp:
+                        attempt.response(resp)
+                        if resp.status_code >= 400:
+                            await resp.aread()
+                            try: attempt.data(resp.json())
+                            except ValueError: pass
+                            if resp.status_code == 400 and number == 0:
+                                error = 'gen_fail'
+                                payload.pop('thinking', None)
+                                continue
+                            raise ModelError('gen_fail', f'生成 {resp.status_code}', 502 if resp.status_code>=500 else resp.status_code)
+                        async for piece in self._iter_sse(resp, attempt):
+                            yield piece
+                        state = 'succeeded'
+                        return
+                except (asyncio.CancelledError, GeneratorExit):
+                    state, error = 'cancelled', 'cancelled'
+                    raise
+                except httpx.TimeoutException as exc:
+                    state, error = 'timed_out', 'gen_fail'
+                    raise ModelError('gen_fail', '生成请求超时', 502) from exc
+                except httpx.HTTPError as exc:
+                    error = 'gen_fail'
+                    raise ModelError('gen_fail', f'生成请求失败：{exc}', 502) from exc
+                except ModelError as exc:
+                    error = exc.code
+                    raise
+                finally:
+                    attempt.finish(state, error)
+
+    async def _iter_sse(self, resp: httpx.Response, attempt=None) -> AsyncIterator[str]:
+        async for line in resp.aiter_lines():
+            if not line or not line.startswith('data:'): continue
+            data = line[5:].strip()
+            if data == '[DONE]':
+                if attempt: attempt.record['stream_done'] = True
+                break
+            try: obj = json.loads(data)
+            except json.JSONDecodeError: continue
+            if attempt: attempt.data(obj)
+            if not isinstance(obj, dict): continue
+            if obj.get('error'):
+                raise ModelError('gen_fail', '生成供应商返回错误', 502)
+            choices = obj.get('choices') or []
+            if choices and isinstance(choices[0],dict):
+                delta = (choices[0].get('delta') or {}).get('content') or ''
+                if delta: yield delta

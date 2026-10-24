@@ -6,7 +6,7 @@ authority: reference
 
 # Hayyo 产品 · 内容修正记录
 
-> **不当合同。** 现行产品规则仍以各功能 [`../design/`](../INDEX.md) 的 `PRD.md` 为准。本仓库工程事项去 [`../../../docs/inbox/INDEX.md`](../../../docs/inbox/INDEX.md)。  
+> **不当合同。** 现行产品规则仍以各功能 [`../design/`](../INDEX.md) 的 `PRD.md` 为准。本仓库工程事项去 [`../../../docs/backlog/INDEX.md`](../../../docs/backlog/INDEX.md)。\
 > 人和 AI 日常只读本页看板。`条目/` 不进默认扫描。
 
 ## 怎么记

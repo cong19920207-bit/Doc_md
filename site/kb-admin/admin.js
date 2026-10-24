@@ -5,10 +5,9 @@
   const AREAS = [
     { id: "overview", label: "总览" },
     { id: "qa", label: "问答" },
-    { id: "issues", label: "问题" },
+    { id: "issues", label: "问题跟踪" },
     { id: "config", label: "配置" },
     { id: "knowledge", label: "知识与记忆" },
-    { id: "debug", label: "调试" },
     { id: "status", label: "运行状态" },
     { id: "audit", label: "操作记录" },
     { id: "access", label: "访问管理" }
@@ -49,6 +48,7 @@
     fbFilters: { value: "down", account: "" },
     /* 运行概览（A15）：时间范围天数 */
     ovDays: 7,
+    overviewTab: "summary",
     /* 诊断（A18）：异常列表与当前选中 */
     diagItems: [],
     diagSel: "",
@@ -81,6 +81,14 @@
   /* 旧「配置」已停用：配置现值与 Prompt 正文分别按查看权限显示。 */
   function canSeeConfig() {
     return hasPerm("配置查看") || hasPerm("Prompt查看");
+  }
+
+  function canDebug() {
+    return hasPerm('Prompt调试') && hasPerm('Prompt查看') && hasPerm('配置查看');
+  }
+
+  function isDebugWorkspace() {
+    return canDebug() && (state.area === 'debug' || state.area === 'config' && state.configTab === 'debug');
   }
 
   function accountName(row) {
@@ -127,6 +135,10 @@
     const res = await fetch(API + path, Object.assign({ credentials: "same-origin" }, opts || {}));
     const data = await res.json().catch(function () { return {}; });
     if (!res.ok) {
+      if (res.status === 401) {
+        state.me = null;
+        window.location.replace("/login/?next=" + encodeURIComponent("/kb-admin/"));
+      }
       const err = new Error(data.message || ("HTTP " + res.status));
       err.status = res.status;
       err.code = data.code || "";
@@ -206,7 +218,7 @@
     if (id === "config") return canSeeConfig();
     if (id === "knowledge") return hasPerm("重建") || hasPerm("知识源查看");
     if (id === "status") return hasPerm("健康");
-    if (id === "debug") return hasPerm("Prompt调试") && hasPerm("Prompt查看") && hasPerm("配置查看");
+    if (id === "debug") return canDebug();
     if (id === "audit") return hasPerm("操作审计");
     if (id === "access") return !!(state.me && state.me.is_super);
     return false;
@@ -214,7 +226,6 @@
 
   function overviewParts() {
     const parts = [];
-    if (hasPerm("问答明细") || hasPerm("反馈汇总")) parts.push("pending");
     if (hasPerm("功能热度")) parts.push("heat");
     if (hasPerm("操作审计")) parts.push("ops");
     if (hasPerm("数据概览")) parts.push("stats");
@@ -230,6 +241,7 @@
   }
 
   function renderNav() {
+    if (state.area === 'debug' && canDebug()) { state.area = 'config'; state.configTab = 'debug'; }
     const areas = visibleAreas();
     if (!areas.some(function (a) { return a.id === state.area; })) {
       state.area = areas.length ? areas[0].id : "";
@@ -278,7 +290,6 @@
       else if (state.area === "config") await pageConfig();
       else if (state.area === "knowledge") await pageKnowledge();
       else if (state.area === "status") await pageStatus();
-      else if (state.area === "debug") await pageDebug();
       else if (state.area === "audit") await pageAudits();
       else if (state.area === "access") await pageAccess();
       else els.main.innerHTML = empty("没有可显示的页面。");
@@ -290,6 +301,10 @@
 
   function gotoArea(id) {
     if (!areaVisible(id)) return false;
+    if (id === 'debug') {
+      if (state.area === 'config') { setConfigTab('debug'); return true; }
+      state.configTab = 'debug'; id = 'config';
+    }
     if (state.configDirty && !window.confirm("配置还没保存，离开后这次修改会丢掉。")) return false;
     if (!allowRoleLeave()) return false;
     state.configDirty = false;
@@ -386,38 +401,24 @@
 
   /* ---------- 总览 ---------- */
   async function pageOverview() {
+    const token = {}; state.overviewLoadToken = token;
+    const frozen = state.ovFrozenQuery;
     const parts = overviewParts();
-    els.main.innerHTML = pageHead("总览", "查看需关注的问答、运行统计与最近操作。") +
+    els.main.innerHTML = pageHead("总览", "先看整体使用情况，再按需查看质量与用量。") +
       '<div id="ovBody"><p class="kb-muted">加载中…</p></div>';
     const body = document.getElementById("ovBody");
     const jobs = {};
-    if (hasPerm("反馈汇总")) jobs.down = api("/admin/feedback-summary");
-    /* 待处理由服务端筛选（非成功或被踩），不再先取 200 行在页面里过滤。 */
-    if (hasPerm("问答明细")) jobs.rounds = api("/rounds" + qs({ pending: 1, page_size: 8 }));
     if (hasPerm("功能热度")) jobs.heat = api("/admin/heatmap");
-    if (hasPerm("操作审计")) jobs.ops = api("/admin/audits" + qs({ page_size: 5 }));
-    if (hasPerm("数据概览")) jobs.stats = api("/admin/overview" + qs({ since: ovSince(state.ovDays), domain: state.ovDomain || "prod" }));
+    if (hasPerm("操作审计")) jobs.ops = api("/admin/audits" + qs({ page_size: 3 }));
+    if (hasPerm("数据概览")) jobs.stats = api("/admin/overview" + qs(frozen || { since: ovSince(state.ovDays), domain: state.ovDomain || "prod" }));
     const keys = Object.keys(jobs);
     const settled = await Promise.all(keys.map(function (k) {
       return jobs[k].then(function (v) { return { ok: true, v: v }; }, function (e) { return { ok: false, e: e }; });
     }));
     const got = {};
     settled.forEach(function (item, i) { got[keys[i]] = item; });
-    if (!body.isConnected) return;
-    body.innerHTML = renderOverview(got, parts);
-    els.main.querySelectorAll("[data-goto]").forEach(function (btn) {
-      btn.onclick = function () { gotoArea(btn.getAttribute("data-goto")); };
-    });
-    els.main.querySelectorAll("[data-open-round]").forEach(function (btn) {
-      btn.onclick = function () {
-        const seg = btn.getAttribute("data-open-seg");
-        const target = seg === "down" && hasPerm("反馈汇总") ? "down" : hasPerm("问答明细") ? "rounds" : "down";
-        openOverviewQa(target, btn.getAttribute("data-open-round"), target === "rounds");
-      };
-    });
-    const all = document.getElementById("ovAttentionAll");
-    if (all) all.onclick = function () { openOverviewQa(hasPerm("问答明细") ? "rounds" : "down", "", true); };
-    bindStats();
+    if (!body.isConnected || state.area !== 'overview' || state.overviewLoadToken !== token) return;
+    paintOverview(got, parts);
     if (state.restoreOverview) {
       const pos = state.restoreOverview;
       state.restoreOverview = null;
@@ -429,18 +430,45 @@
     }
   }
 
+  function paintOverview(got, parts) {
+    const body = document.getElementById('ovBody');
+    if (!body || !body.isConnected || state.area !== 'overview') return;
+    body.innerHTML = renderOverview(got, parts);
+    body.querySelectorAll('[data-overview-tab]').forEach(function (btn) { btn.onclick = function () {
+      state.overviewTab = btn.dataset.overviewTab; paintOverview(got, parts);
+    }; });
+    body.querySelectorAll('[data-goto]').forEach(function (btn) { btn.onclick = function () { gotoArea(btn.dataset.goto); }; });
+    const attention = document.getElementById('ovAttentionAll');
+    if (attention) attention.onclick = function () { openOverviewQa(hasPerm('问答明细') ? 'rounds' : 'down', '', true); };
+    bindStats();
+  }
+
   function renderOverview(got, parts) {
-    const top = [];
-    if (parts.indexOf("pending") >= 0) top.push(renderPending(got));
-    if (parts.indexOf("ops") >= 0) top.push(renderOps(got.ops));
-    let html = '<div class="kb-overview">';
-    if (top.length) {
-      html += '<div class="kb-overview-top' + (top.length === 1 ? " is-one" : "") + '">' + top.join("") + "</div>";
+    const tab = state.overviewTab || 'summary';
+    const stats = parts.indexOf('stats') >= 0;
+    let html = '<div class="kb-overview">' + (stats ? pageTabs([
+      {id:'summary',label:'概览'},{id:'stats',label:'使用与质量统计'},{id:'usage',label:'模型用量'}
+    ],tab,'overview-tab') + renderStats(got.stats) : '');
+    if (!stats || tab === 'summary') {
+      const activity = stats ? renderActivity(got.stats) : '';
+      const heat = parts.indexOf('heat') >= 0 ? renderHeat(got.heat) : '';
+      if (activity || heat) html += '<div class="kb-overview-top' + (!activity || !heat ? ' is-one' : '') + '">' + activity + heat + '</div>';
+      if (hasPerm('问答明细') || hasPerm('反馈汇总')) html += '<div class="kb-overview-qa-link"><span class="kb-muted">问答内容与复查记录统一在「问答」查看。</span><button type="button" class="kb-link" id="ovAttentionAll">查看需关注问答 →</button></div>';
+      if (parts.indexOf('ops') >= 0) html += renderOps(got.ops);
     }
-    if (parts.indexOf("stats") >= 0) html += renderStats(got.stats);
-    if (parts.indexOf("heat") >= 0) html += renderHeat(got.heat);
-    html += "</div>";
-    return html;
+    return html + '</div>';
+  }
+
+  function renderActivity(pack) {
+    const head = '<section class="kb-card kb-activity"><div class="kb-card-h"><span>执行活动</span><span class="kb-muted">所选范围内最近 7 日</span></div><div class="kb-pad">';
+    if (!pack || !pack.ok) return head + listError(pack && pack.e) + '</div></section>';
+    const activity = pack.v.activity;
+    if (!activity) return head + listState('partial','执行活动暂时无法读取，不能视为零执行。') + '</div></section>';
+    const items = activity.items || [], max = Math.max(1,...items.map(function (r) { return Number(r.count) || 0; }));
+    return head + '<div class="kb-activity-bars">' + items.map(function (r) {
+      return '<div><span>' + escapeHtml(r.count) + '</span><i style="height:' + Math.round((Number(r.count) || 0)/max*90) + 'px"></i><small>' + escapeHtml(r.date.slice(5)) + '</small></div>';
+    }).join('') + '</div><p class="kb-muted kb-list-note">' + escapeHtml(activity.rule || '') +
+      (activity.unknown_time_count ? ' · 时间未知 ' + escapeHtml(activity.unknown_time_count) : '') + '</p></div></section>';
   }
 
   /* ---------- 运行概览（A15）：只读聚合；每个数字带口径，未知单列，分母为 0 显示不适用 ---------- */
@@ -484,8 +512,13 @@
         ["P95（毫秒）", v.p95_ms], ["样本（次）", v.samples]
       ]) : "";
     }
-    const labels = m.key === "test_status"
-      ? { queued: "排队中", running: "运行中", done: "已完成", failed: "失败", interrupted: "已中断" } : {};
+    const labels = {
+      queued: "排队中", running: "运行中", done: "已完成", failed: "失败", interrupted: "已中断",
+      success: "成功", gen_fail: "生成失败", refuse: "拒绝", empty: "无结果", completed: "已完成",
+      router: "请求分流", task_prep: "任务准备", rewrite: "检索问题整理", smalltalk: "闲聊回复",
+      clarify: "澄清追问", generate: "答案生成", check: "证据检查", repair: "答案修正",
+      recall: "历史查找", memory: "对话记忆", restate: "内容重述"
+    };
     const keys = Object.keys(v);
     return keys.length ? ovPairs(keys.map(function (k) {
       return [k === "null" ? "未知" : labels[k] || k, v[k]];
@@ -517,7 +550,7 @@
       (ratio ? '<small>' + escapeHtml(ratio.numerator + " / " + ratio.denominator) + '</small>' : "") + '</div>';
     return '<div class="kb-ov-row' + (breakdown ? ' is-breakdown' : '') + '"><div class="kb-ov-title"><strong>' +
       escapeHtml(m.label) + '</strong><span class="kb-ov-unit">单位：' + escapeHtml(m.unit) + '</span>' + drill + '</div>' +
-      value + extra + '<p class="kb-muted kb-ov-rule">' + escapeHtml(m.rule) + '</p></div>';
+      value + extra + '<details class="kb-ov-rule"><summary>口径</summary><p class="kb-muted">' + escapeHtml(m.rule) + '</p></details></div>';
   }
 
   function ovHeatHtml(h, tz) {
@@ -526,7 +559,7 @@
     }).join("") || empty("范围内没有符合资格的执行。");
     const cov = h.coverage || {};
     const legacy = h.legacy || {};
-    return '<div class="kb-ov-sec"><h3>功能热度（新口径）</h3>' +
+    return '<div class="kb-ov-sec"><h3>功能使用（所选统计范围）</h3>' +
       (cov.complete === false ? listState("partial", cov.note) : "") + rows +
       ovPairs([["未归类", h.unclassified], ["资格未知", h.unknown_qualification], ["生成集未采集", h.unknown_c_gen],
         ["扫描 / 上限", cov.scanned + " / " + cov.limit]]) +
@@ -537,41 +570,61 @@
   }
 
   function renderStats(pack) {
-    const days = state.ovDays || 7;
+    const days = state.ovDays || 7, tab = state.overviewTab || 'summary';
     const pick = '<select class="kb-select" id="ovDays" title="时间范围" aria-label="时间范围">' + OV_DAYS.map(function (d) {
-      return '<option value="' + d + '"' + (d === days ? " selected" : "") + ">近 " + d + " 天</option>";
-    }).join("") + "</select>";
-    const head = '<section class="kb-card kb-ov"><div class="kb-card-h"><span>运行概览</span>' +
-      '<div class="kb-ov-controls"><span class="kb-segs">' + ['prod','test'].map(function (domain) { return '<button type="button" data-ov-domain="' + domain + '" class="' + ((state.ovDomain || 'prod') === domain ? 'active' : '') + '">' + (domain === 'prod' ? '生产' : '测试') + '</button>'; }).join('') + '</span>' +
-      pick + "</div></div>";
-    if (!pack || !pack.ok) return head + '<div class="kb-card-b">' + listError(pack && pack.e) + "</div></section>";
-    const d = pack.v;
-    const tz = d.tz || DEFAULT_TZ;
-    const rng = d.range || {};
-    const meta = [["统计范围", rng.since + ' ～ ' + rng.until],
-      ["时间口径", (d.domain === 'test' ? '按测试受理时间' : '按执行开始时间') + ' · ' + tz]];
-    if (d.domain !== 'test') meta.push(["数据截止", fmtTime(d.data_cutoff, tz)], ["查询方式", "实时查询、不缓存"]);
-    const note = d.domain === 'test' ? d.note || '' : (d.legacy_note || '') + '：' + String(d.legacy_rows || 0) + ' 条';
-    const decl = '<dl class="kb-ov-meta">' + meta.map(function (item) {
-      return '<div><dt>' + escapeHtml(item[0]) + '</dt><dd>' + escapeHtml(item[1]) + '</dd></div>';
-    }).join('') + '</dl><p class="kb-muted kb-ov-note">' + escapeHtml(note) + '</p>';
-    const secs = (d.sections || []).map(function (s) {
-      return '<div class="kb-ov-sec"><h3>' + escapeHtml(s.label) + "</h3>" +
-        (s.note ? '<p class="kb-muted">' + escapeHtml(s.note) + "</p>" : "") +
-        '<div class="kb-ov-metrics">' + s.metrics.map(ovMetricRow).join("") + "</div></div>";
-    }).join("");
-    return head + '<div class="kb-card-b">' + decl + secs + (d.domain !== "test" && d.heat ? ovHeatHtml(d.heat, tz) : "") + "</div></section>";
+      return '<option value="' + d + '"' + (d === days ? ' selected' : '') + '>近 ' + d + ' 天</option>';
+    }).join('') + '</select>';
+    const head = '<section class="kb-card kb-ov"><div class="kb-card-h"><span>' + (tab === 'summary' ? '核心指标' : tab === 'stats' ? '使用与质量统计' : '模型用量') + '</span><div class="kb-ov-controls"><span class="kb-segs">' +
+      ['prod','test'].map(function (domain) { return '<button type="button" data-ov-domain="' + domain + '" class="' + ((state.ovDomain || 'prod') === domain ? 'active' : '') + '">' + (domain === 'prod' ? '生产' : '测试') + '</button>'; }).join('') + '</span>' + pick + '</div></div>';
+    if (!pack || !pack.ok) return head + '<div class="kb-pad">' + listError(pack && pack.e) + '</div></section>';
+    const d = pack.v, tz = d.tz || DEFAULT_TZ, rng = d.range || {}, usage = d.actual_usage;
+    state.ovUsageQuery = d.usage_query;
+    const range = '<p class="kb-overview-range">' + escapeHtml((rng.since || '') + ' ～ ' + (rng.until || '') + ' · ' + tz + ' · 截止 ' + fmtTime(d.data_cutoff,tz)) + '</p>';
+    const metrics = (d.sections || []).flatMap(function (section) { return section.metrics || []; });
+    const usageKeys = ['model_usage','memory_calls','test_calls','test_estimated_tokens'];
+    const usageNote = d.usage_error ? '实际用量读取失败：' + d.usage_error : !usage ? '实际用量未接入' : '实际 LLM 用量：' + (usage.complete ? '已记录范围完整' : '覆盖不完整，详见模型用量已知小计');
+    const warning = '<p class="kb-overview-usage ' + (d.usage_error || usage && !usage.complete ? 'kb-warn' : 'kb-muted') + '">' + escapeHtml(usageNote) + '</p>';
+    let content = '';
+    if (tab === 'summary') {
+      const featured = d.domain === 'test' ? ['test_runs','test_calls','test_estimated_tokens'] : ['active_accounts','new_rounds','executions','exec_error_rate'];
+      content = '<div class="kb-overview-metrics">' + featured.map(function (key) {
+        const m = metrics.find(function (it) { return it.key === key; }); if (!m) return '';
+        const ratio = m.value && m.value.display != null ? m.value : null;
+        return '<div class="kb-overview-metric"><span>' + escapeHtml(m.label) + '</span><strong>' + escapeHtml(ratio ? ratio.display : ovValue(m)) + '</strong><small>' +
+          escapeHtml(ratio ? '异常 / 已知终态：' + ratio.numerator + ' / ' + ratio.denominator : m.unit) + '</small>' + ovExtras(m) + '</div>';
+      }).join('') + '</div>' + warning;
+    } else if (tab === 'stats') {
+      content = '<div class="kb-overview-sections">' + (d.sections || []).map(function (section) {
+        const rows = (section.metrics || []).filter(function (m) { return usageKeys.indexOf(m.key) < 0; });
+        if (!rows.length) return '';
+        return '<section class="kb-ov-sec"><h3>' + escapeHtml(section.label) + '</h3>' + (section.note ? '<p class="kb-muted">' + escapeHtml(section.note) + '</p>' : '') + '<div class="kb-ov-metrics">' + rows.map(ovMetricRow).join('') + '</div></section>';
+      }).join('') + '</div>' + (d.domain !== 'test' && d.heat ? ovHeatHtml(d.heat,tz) : '');
+    } else {
+      const drill = canUsageDrill(d.domain) ? '<button class="kb-btn" type="button" id="ovUsageDrill">查看实际用量执行</button>' : '<p class="kb-muted">' + (d.domain === 'test' ? '测试下钻需Prompt调试、Prompt查看和配置查看权限。' : '实际用量下钻需问答明细权限。') + '</p>';
+      const labels = {router:'请求分流',task_prep:'任务准备',rewrite:'检索问题整理',generate:'答案生成',check:'证据检查',repair:'答案修正',smalltalk:'闲聊回复',clarify:'澄清追问',restate:'内容重述',recall:'历史查找',memory:'对话记忆',other:'其他职责'};
+      const stages = usage && usage.by_stage || [];
+      const table = stages.length ? '<div class="kb-table-wrap"><table class="kb-table kb-stage-usage"><thead><tr><th>处理步骤</th><th>请求次数</th><th>输入 token</th><th>输出 token</th><th>总 token</th></tr></thead><tbody>' + stages.map(function (row) {
+        const value = row.known_subtotal || {};
+        return '<tr><td>' + escapeHtml(labels[row.stage] || '其他职责') + (row.complete === false ? ' ' + badge('部分已知','warn') : '') + '</td><td>' + escapeHtml(usageNumber(row.request_count)) + '</td>' + ['input_tokens','output_tokens','total_tokens'].map(function (key) { return '<td>' + escapeHtml(usageNumber(value[key])) + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div><p class="kb-muted kb-list-note">按已记录且可归属的请求分组；共享请求只计一次，无法归属部分不分摊到各职责。</p>' : empty('暂无可归属的分步实际用量，缺失数据保持未知。');
+      content = '<div class="kb-ov-sec">' + usageSummaryHtml(usage,'实际 LLM 用量',d.usage_error) + drill + '</div>' + table + '<section class="kb-ov-sec"><h3>调用次数与估算</h3><div class="kb-ov-metrics">' + metrics.filter(function (m) { return usageKeys.indexOf(m.key) >= 0; }).map(ovMetricRow).join('') + '</div></section>';
+    }
+    const note = d.domain === 'test' ? d.note || '' : (d.legacy_note || '旧记录单列，不计入各指标') + '：' + String(d.legacy_rows || 0) + ' 条';
+    return head + range + '<div class="kb-card-b">' + content + '<p class="kb-muted kb-ov-note">' + escapeHtml(note) + '</p></div></section>';
   }
 
   function bindStats() {
-    els.main.querySelectorAll("[data-ov-domain]").forEach(function (btn) { btn.onclick=function () { state.ovDomain=btn.dataset.ovDomain; pageOverview(); }; });
+    els.main.querySelectorAll("[data-ov-domain]").forEach(function (btn) { btn.onclick=function () { state.ovFrozenQuery=null;state.ovDomain=btn.dataset.ovDomain; pageOverview(); }; });
     const sel = document.getElementById("ovDays");
     if (sel) {
       sel.onchange = function () {
         state.ovDays = Number(sel.value) || 7;
+        state.ovFrozenQuery = null;
         pageOverview();
       };
     }
+    const actual = document.getElementById('ovUsageDrill');
+    if (actual) actual.onclick = () => openUsageExecutions(document.getElementById('ovBody'),state.ovUsageQuery,{kind:'overview'});
     els.main.querySelectorAll("[data-ov-drill]").forEach(function (btn) {
       btn.onclick = function () {
         openOverviewQa("down", "", false, "all");
@@ -645,7 +698,8 @@
     }).join("");
     const hint = items.length > 8 ? '<span class="kb-count">前 8</span>' : "";
     return '<section class="kb-card kb-heat"><div class="kb-card-h"><span>功能热度</span>' + hint +
-      '</div><div class="kb-card-b">' + (rows || empty("暂无热度。")) + "</div></section>";
+      '</div><p class="kb-list-note kb-muted">最近最多 5000 条执行，独立于上方统计时间范围。</p><div class="kb-card-b">' +
+      (rows || empty("暂无热度。")) + "</div></section>";
   }
 
   function renderOps(pack) {
@@ -655,8 +709,8 @@
       return head + listError(pack && pack.e) + "</div></section>";
     }
     const tz = pack.v.tz || DEFAULT_TZ;
-    const rows = (pack.v.items || []).slice(0, 5).map(function (r) {
-      const what = [r.action, r.object].filter(Boolean).join(" · ");
+    const rows = (pack.v.items || []).slice(0, 3).map(function (r) {
+      const what = [AUDIT_ACTIONS[r.action] || r.action, r.object].filter(Boolean).join(" · ");
       return '<div class="kb-qa-row"><span class="kb-qa-meta"><span class="kb-mono">' + escapeHtml(fmtTime(r.created_at, tz)) +
         '</span><span class="kb-who">' + escapeHtml(accountName({ username: r.actor_username })) + "</span></span>" +
         '<span class="kb-qa-line"><span class="kb-ellipsis">' + escapeHtml(what) + "</span></span></div>";
@@ -683,7 +737,7 @@
       (state.qaSeg === "down" ? fbFiltersHtml() : "") +
       (state.qaSeg === "rounds" ? roundFiltersHtml() : "") +
       '<button type="button" class="kb-btn" id="qaRefresh">刷新</button></div>';
-    els.main.innerHTML = pageHead("问答", "按执行、反馈或会话查看详情。", state.overviewReturn ? '<button type="button" class="kb-btn" id="qaBackOverview">← 返回总览</button>' : "") + tools +
+    els.main.innerHTML = pageHead("问答", "查看问答内容、执行过程和用户反馈；需关注供人工复查，不代表已确认故障。", state.overviewReturn ? '<button type="button" class="kb-btn" id="qaBackOverview">← 返回总览</button>' : "") + tools +
       '<div class="kb-fit"><div class="kb-split"><div id="qaList" class="kb-card"></div><div id="qaDetail" class="kb-card"></div></div></div>';
     const listView = document.getElementById("qaList");
     const back = document.getElementById("qaBackOverview");
@@ -906,21 +960,23 @@
       return;
     }
     box.innerHTML = '<div class="kb-pad"><p class="kb-muted">加载详情…</p></div>';
+    const detailId = state.qaId, detailArea = state.area;
     try {
-      const full = await api("/rounds/" + encodeURIComponent(state.qaId));
-      if (!box.isConnected) return;
+      const full = await api("/rounds/" + encodeURIComponent(detailId));
+      if (!box.isConnected || state.area !== detailArea || state.qaId !== detailId) return;
       if (state.qaId !== itemId(full) && state.qaId !== full.round_id) return;
       if (state.qaDetailHeld) return;
       box.innerHTML = detailFromRow(full, false);
       bindContextButtons(box, full.round_id);
       if (hasPerm('问答明细') && hasPerm('Prompt调试') && hasPerm('Prompt查看') && hasPerm('配置查看') && full.user_msg_id) {
-        box.insertAdjacentHTML('beforeend','<div class="kb-pad"><button class="kb-btn" type="button" id="qaBringToDebug">带入调试</button><p class="kb-muted">仅带入本次执行的提问与回答，进入调试后再确认输入并开始。</p></div>');
+        box.insertAdjacentHTML('beforeend','<div class="kb-pad"><button class="kb-btn" type="button" id="qaBringToDebug">带入高级调试</button><p class="kb-muted">仅带入本次执行的提问与回答，进入调试后再确认输入并开始。</p></div>');
         box.querySelector('#qaBringToDebug').onclick = function () {
           state.debugSource = {exec_id:full.round_id,conv_id:full.conv_id,input:full.original_query || '',message_ids:[full.user_msg_id,full.assistant_msg_id].filter(Boolean)};
-          state.area='debug'; state.debugRunId=''; renderNav(); showArea();
+          state.debugRunId=''; gotoArea('debug');
         };
       }
     } catch (e) {
+      if (!box.isConnected || state.area !== detailArea || state.qaId !== detailId) return;
       box.innerHTML = '<p class="kb-err" style="padding:16px">' + escapeHtml(e.message) + "</p>";
     }
   }
@@ -948,12 +1004,17 @@
         return '<option value="' + o[0] + '"' + (o[0] === cur ? " selected" : "") + ">" + o[1] + "</option>";
       }).join("");
     }
-    return '<select class="kb-select" id="roundScope" title="关注范围">' + opts([["", "全部执行"], ["1", "需关注：非成功或被踩"]], state.roundFilters.attention || "") + '</select>' +
+    return '<div class="kb-segs kb-round-scopes" aria-label="执行范围"><button type="button" data-round-scope="" class="' + (!state.roundFilters.attention ? 'active' : '') + '" aria-pressed="' + (!state.roundFilters.attention) + '">全部执行</button><button type="button" data-round-scope="1" class="' + (state.roundFilters.attention ? 'active' : '') + '" aria-pressed="' + !!state.roundFilters.attention + '">需关注</button></div>' +
+      '<select id="roundScope" aria-label="关注范围" hidden>' + opts([["", "全部执行"], ["1", "需关注：非成功或被踩"]], state.roundFilters.attention || "") + '</select>' +
       '<select class="kb-select" id="roundOp" title="发起方式">' + opts(opOpts, op) + "</select>" +
       '<select class="kb-select" id="roundRoute" title="Route">' + opts(routeOpts, route) + "</select>";
   }
 
   function bindRoundFilters() {
+    els.main.querySelectorAll('[data-round-scope]').forEach(function (btn) { btn.onclick = function () {
+      document.getElementById('roundScope').value = btn.dataset.roundScope;
+      document.getElementById('roundScope').onchange();
+    }; });
     ["roundScope", "roundOp", "roundRoute"].forEach(function (id) {
       const el = document.getElementById(id);
       if (!el) return;
@@ -978,6 +1039,161 @@
     return op + " " + badge(label, tone);
   }
 
+  function usageNumber(value) {
+    return Number.isInteger(value) && value >= 0 ? String(value) : '未知';
+  }
+
+  function usageValues(usage) {
+    usage = usage || {};
+    return '<div class="kb-usage-values"><span>输入 ' + usageNumber(usage.input_tokens) +
+      '</span><span>输出 ' + usageNumber(usage.output_tokens) + '</span><span>总 ' + usageNumber(usage.total_tokens) + '</span></div>';
+  }
+
+  const USAGE_STAGES = {router:'路由',task_prep:'任务准备',rewrite:'改写',generate:'生成',check:'检查',repair:'修正',
+    recall:'历史追溯',smalltalk:'闲聊',clarify:'澄清',restate:'重述'};
+  const USAGE_STATES = {succeeded:'请求成功',failed:'请求失败',timed_out:'请求超时',cancelled:'请求取消'};
+  const USAGE_MISSING = {usage_missing:'供应商未返回该字段',timeout:'超时前未取得',cancelled:'取消前未取得',
+    http_error:'失败响应未提供完整统计',invalid_usage:'供应商统计字段无效',request_error:'请求失败前未取得'};
+
+  function usageCallHtml(r) {
+    const tasks = r.task_ids || [];
+    const shared = tasks.length > 1;
+    const preparation = r.relation === 'execution_preparation';
+    const rows = [
+      '供应商响应模型：' + (r.response_model || '未知') + '；请求模型：' + (r.requested_model || '未知'),
+      '服务任务：' + (tasks.join('、') || '执行共同步骤') + (preparation ? '；准备阶段共享，不代表任务已执行' : ''),
+      '供应商请求身份：' + (r.provider_request_id || '未提供'),
+      'Prompt 身份：' + (r.prompt_sha256 || '未知') + '；Schema：' + (r.schema || '未知'),
+      '开始：' + (r.started_at || '未知') + '；结束：' + (r.ended_at || '未知'),
+      '形式：' + (r.stream ? '流式' : '普通') + (r.stream ? '；结束标记：' + (r.stream_done ? '已收到' : '未收到或未知') : ''),
+    ];
+    if (r.missing_reason) rows.push('缺失原因：' + (USAGE_MISSING[r.missing_reason] || r.missing_reason));
+    const d = r.details || {};
+    const cached = [];
+    if (d.prompt_cache_hit_tokens != null) cached.push('命中 ' + usageNumber(d.prompt_cache_hit_tokens));
+    if (d.prompt_cache_miss_tokens != null) cached.push('未命中 ' + usageNumber(d.prompt_cache_miss_tokens));
+    if (d.prompt_tokens_details && d.prompt_tokens_details.cached_tokens != null) cached.push('cached ' + usageNumber(d.prompt_tokens_details.cached_tokens));
+    if (cached.length) rows.push('供应商输入缓存分项（已包含在输入量，不再相加）：' + cached.join('；'));
+    return '<details class="kb-usage-call" data-usage-request="' + escapeHtml(r.request_id || '') + '"><summary>' +
+      escapeHtml((USAGE_STATES[r.state] || '请求状态未知') + ' · ' + (r.request_id || '身份未知')) + '</summary>' +
+      '<p class="kb-muted">' + (shared ? '整次共享用量；不是本子问题独占量。' : '本次供应商实际用量。') + '</p>' +
+      usageValues(r.usage) + rows.map(x=>'<p>' + escapeHtml(x) + '</p>').join('') + '</details>';
+  }
+
+  function usageStepsHtml(requests) {
+    const groups = new Map();
+    requests.forEach(r=>{
+      const id=r.step_id || 'unknown';
+      if (!groups.has(id)) groups.set(id,[]);
+      groups.get(id).push(r);
+    });
+    return Array.from(groups,([id,calls])=>'<details class="kb-usage-step"><summary>' +
+      escapeHtml((USAGE_STAGES[calls[0].stage] || calls[0].stage || '步骤未知') + ' · ' + id + ' · ' + calls.length + ' 次已记录请求') +
+      '</summary>' + calls.map(usageCallHtml).join('') + '</details>').join('');
+  }
+
+  function canUsageDrill(domain) {
+    return domain === 'test' ? hasPerm('Prompt调试') && hasPerm('Prompt查看') && hasPerm('配置查看') : hasPerm('问答明细');
+  }
+
+  function usageSummaryHtml(usage,title,error) {
+    let html='<div class="kb-block kb-usage"><h3>'+escapeHtml(title)+'</h3>';
+    if (error) return html+'<p class="kb-err">'+escapeHtml(error)+'</p></div>';
+    if (!usage) return html+'<p class="kb-muted">实际用量未记录，不能视为完整0。</p></div>';
+    html+='<p>已知小计 · '+(usage.complete ? '已记录范围完整' : '覆盖不完整')+'</p>'+usageValues(usage.known_subtotal);
+    html+='<p>单位：供应商实际 token；已记录真实请求 '+usageNumber(usage.request_count)+'；未知执行 '+usageNumber(usage.unknown_execution_count)+'；不完整执行 '+usageNumber(usage.incomplete_execution_count)+'</p>';
+    if (!usage.complete) html+='<p class="kb-muted">已知值是可观察下限，缺失字段保持未知。</p>';
+    if (usage.status === 'no_data') html+='<p class="kb-muted">原范围没有来源执行。</p>';
+    return html+'<p class="kb-muted">共享请求计一次，真实重发分别计量；缓存分项已含在输入量内。模型/工具次数、耗时与估算另列。</p></div>';
+  }
+
+  async function openUsageExecutions(box,query,origin) {
+    if (!box || !query) return;
+    const area=state.area, owner=state.qaId, token={};state.usageView=token;
+    const back='<div class="kb-pad"><button class="kb-btn" type="button" id="usageSourceBack">← 返回'+(origin.kind==='conv' ? '会话' : '总览')+'</button> <button class="kb-btn" type="button" id="usageReread">重新读取原范围</button></div>';
+    const current=()=>box.isConnected && state.area===area && state.qaId===owner && state.usageView===token;
+    function bindSource() {
+      document.getElementById('usageSourceBack').onclick=()=>{
+        state.usageView=null;
+        if (origin.kind==='conv') return paintConvDetail(box,origin.id,{preserveSelection:true,cutoff:query.cutoff});
+        state.ovFrozenQuery=Object.assign({},query);return pageOverview();
+      };
+      document.getElementById('usageReread').onclick=()=>openUsageExecutions(box,query,origin);
+    }
+    box.innerHTML=back+'<div class="kb-pad"><p class="kb-muted">加载实际用量…</p></div>';bindSource();
+    try {
+      if (!canUsageDrill(query.domain)) throw new Error('没有该数据域的用量下钻权限');
+      const path=query.domain==='test' ? '/admin/test-runs/usage' : '/rounds/usage';
+      const data=await api(path+qs(query));
+      if (!current()) return;
+      const executions=data.executions || [];
+      let html=back+'<div class="kb-pad"><h3>实际用量来源执行</h3><p class="kb-muted">'+escapeHtml(query.domain==='test' ? '测试域' : '生产域')+' · '+escapeHtml(query.since || '全部历史')+' ～ '+escapeHtml(query.until || '截止')+' · 数据截止 '+escapeHtml(query.cutoff || '未知')+'（UTC）</p>'+usageSummaryHtml(data,'同口径实际用量');
+      html+=executions.map((ex,i)=>'<div class="kb-block kb-usage"><button class="kb-link kb-mono" type="button" data-usage-exec="'+i+'">'+escapeHtml(ex.exec_id)+'</button><p>'+escapeHtml(ex.exec_state || '状态未知')+' · '+(ex.assistant_msg_id ? '已保存回答' : '没有已保存回答')+' · '+(ex.complete ? '已记录范围完整' : '覆盖不完整')+'</p>'+usageValues(ex.known_subtotal)+'</div>').join('');
+      box.innerHTML=html+'</div>';bindSource();
+      box.querySelectorAll('[data-usage-exec]').forEach(btn=>{btn.onclick=async()=>{
+        const ex=executions[Number(btn.getAttribute('data-usage-exec'))];if (!ex) return;
+        const targetToken={};state.usageView=targetToken;
+        const targetCurrent=()=>box.isConnected && state.area===area && state.qaId===owner && state.usageView===targetToken;
+        const returnList='<div class="kb-pad"><button class="kb-btn" type="button" id="usageExecutionBack">← 返回用量执行列表</button></div>';
+        function bindList(){document.getElementById('usageExecutionBack').onclick=()=>openUsageExecutions(box,query,origin);}
+        box.innerHTML=returnList+'<div class="kb-pad"><p class="kb-muted">加载执行 '+escapeHtml(ex.exec_id)+'…</p></div>';bindList();
+        try {
+          const full=await api((query.domain==='test' ? '/admin/test-runs/' : '/rounds/')+encodeURIComponent(query.domain==='test' ? ex.test_run_id : ex.exec_id));
+          if (!targetCurrent()) return;
+          if (query.domain==='test') {
+            if (full.id!==ex.test_run_id) throw new Error('目标测试关系不一致');
+            const facts=full.execution_facts || full.result || {};
+            box.innerHTML=returnList+'<div class="kb-pad"><h3>'+escapeHtml(full.id)+'</h3><p>'+escapeHtml(full.status)+'</p><pre class="kb-pre">'+escapeHtml(full.note || full.error || full.output || '')+'</pre>'+actualUsageHtml(Object.assign({},facts,{actual_usage:full.actual_usage}))+'</div>';
+          } else {
+            if (full.round_id!==ex.exec_id || (query.conv_id && full.conv_id!==query.conv_id)) throw new Error('目标执行关系不一致');
+            box.innerHTML=returnList+detailFromRow(full,false);bindContextButtons(box,ex.exec_id,owner);
+          }
+          bindList();
+        } catch(e) {
+          if (!targetCurrent()) return;
+          box.innerHTML=returnList+'<p class="kb-err" style="padding:16px">'+escapeHtml(e.message || '目标暂时无法读取')+'</p>';bindList();
+        }
+      };});
+    } catch(e) {
+      if (!current()) return;
+      box.innerHTML=back+'<p class="kb-err" style="padding:16px">'+escapeHtml(e.message || '实际用量暂时无法读取')+'</p>';bindSource();
+    }
+  }
+
+  function actualUsageHtml(row) {
+    const usage = row.actual_usage;
+    let html = '<div class="kb-block kb-usage"><h3>实际 LLM 用量</h3>';
+    if (!usage) return html + '<p>旧版未记录；不能按调用次数推算 token。</p></div>';
+    html += '<p><strong>执行已知小计 · ' + (usage.complete ? '已记录范围完整' : '覆盖不完整') + '</strong></p>' + usageValues(usage.known_subtotal);
+    html += '<p class="kb-muted">仅累计供应商实际 token；共享请求在执行总量中计一次。缓存分项、估算和工具调用次数分开。</p>';
+    html += '<p>已记录真实请求：' + usageNumber(usage.request_count) + '；未知执行：' + usageNumber(usage.unknown_execution_count) +
+      '；不完整执行：' + usageNumber(usage.incomplete_execution_count) + '</p>';
+    if (!usage.complete) html += '<p class="kb-muted">已知小计是可观察下限，缺失字段显示未知；不能视为完整总量。</p>';
+    const binding = row.config_binding;
+    if (binding) {
+      html += '<details class="kb-usage-binding"><summary>本次受理配置 · ' + escapeHtml(binding.package_id || '包身份未知') + '</summary>' +
+        '<p>整包身份：' + escapeHtml(binding.package_sha256 || '未知') + '</p>' +
+        '<p>候选修订：' + escapeHtml(binding.draft_rev == null ? '正式包或未记录' : String(binding.draft_rev)) + '</p>' +
+        Object.entries(binding.prompt_sha256 || {}).map(([slot,hash])=>'<p>' + escapeHtml(USAGE_STAGES[slot] || slot) + ' Prompt：' + escapeHtml(hash) + '</p>').join('') +
+        Object.entries(binding.schemas || {}).map(([slot,ver])=>'<p>' + escapeHtml(USAGE_STAGES[slot] || slot) + ' Schema：' + escapeHtml(ver) + '</p>').join('') +
+        '<p class="kb-muted">身份来自本次受理记录，后来发布不回填；此处不展示 Prompt 正文。</p></details>';
+    } else html += '<p>本次受理配置：旧版未记录，不按当前配置回填。</p>';
+    const requests = usage.requests || [];
+    const ids = Array.from(new Set(requests.flatMap(r=>r.task_ids || [])));
+    const facts = row.task_check || {};
+    const tasks = ((facts.final || facts.initial || {}).tasks || []);
+    ids.forEach(id=>{
+      const task=tasks.find(t=>t.task_id===id);
+      html += '<details class="kb-usage-task"><summary>子问题 ' + escapeHtml(id + (task && task.goal ? ' · ' + task.goal : '')) + '</summary>' +
+        usageStepsHtml(requests.filter(r=>(r.task_ids || []).includes(id))) + '</details>';
+    });
+    const common=requests.filter(r=>!(r.task_ids || []).length);
+    if (common.length) html += '<details class="kb-usage-task"><summary>执行共同步骤</summary>' + usageStepsHtml(common) + '</details>';
+    if (!requests.length) html += '<p>' + (usage.complete ? '本次已记录范围内未派发 LLM 请求。' : '未取得可靠调用记录，不能推定没有请求。') + '</p>';
+    html += '<p class="kb-muted">展开仅查看已保存事实；仅列有真实 LLM 请求的步骤，其他工具次数见预算与异常。</p></div>';
+    return html;
+  }
+
   function detailFromRow(row, brief) {
     const head = '<div class="kb-pad"><p class="kb-mono" style="color:var(--accent)">' + escapeHtml(row.round_id || "") +
       "</p><p class=\"kb-muted\">" + escapeHtml(accountName(row)) + " · " +
@@ -1000,31 +1216,38 @@
       }).join("");
       body += '<div class="kb-block"><h3>' + escapeHtml(g.title) + "</h3>" + items + "</div>";
     });
-    const ids = ((row.snapshot || {}).l1_msg_ids || []).reduce(function (acc, pair) {
+    body += actualUsageHtml(row);
+    const ids = row.view.context_message_ids || ((row.snapshot || {}).l1_msg_ids || []).reduce(function (acc, pair) {
       (pair || []).forEach(function (id) { if (id) acc.push(id); });
       return acc;
     }, []);
-    if (ids.length) {
+    if (ids.length && hasPerm("对话审计")) {
       body += '<div class="kb-block"><h3>历史正文</h3>' + ids.map(function (id) {
         return '<button type="button" class="kb-btn" data-ctx-msg="' + escapeHtml(id) + '">展开 ' +
           escapeHtml(id) + "</button> ";
       }).join("") + '<div id="ctxBody"></div></div>';
+    } else if (ids.length) {
+      body += '<p class="kb-muted">历史正文需对话审计权限。</p>';
     }
     return head + body + "</div>";
   }
 
-  function bindContextButtons(box, roundId) {
+  function bindContextButtons(box, roundId, ownerId) {
+    ownerId = ownerId === undefined ? roundId : ownerId;
     box.querySelectorAll("[data-ctx-msg]").forEach(function (btn) {
       btn.onclick = async function () {
+        if (!hasPerm("对话审计")) return;
+        const workspace = state.area;
         const slot = document.getElementById("ctxBody");
         const mid = btn.getAttribute("data-ctx-msg");
         if (!slot) return;
         slot.innerHTML = '<p class="kb-muted">读取中…</p>';
         try {
           const data = await api("/rounds/" + encodeURIComponent(roundId) + "/context/" + encodeURIComponent(mid));
-          if (state.qaId !== roundId) return;
+          if (state.qaId !== ownerId || state.area !== workspace || document.getElementById("ctxBody") !== slot) return;
           slot.innerHTML = '<pre class="kb-pre">' + escapeHtml((data.message && data.message.content) || "") + "</pre>";
         } catch (e) {
+          if (state.qaId !== ownerId || state.area !== workspace || document.getElementById("ctxBody") !== slot) return;
           slot.innerHTML = '<p class="kb-err">' + escapeHtml(e.message || "没有权限查看历史正文") + "</p>";
         }
       };
@@ -1107,7 +1330,8 @@
       let notes = "";
       if (d.legacy_note) notes += listState("partial", d.legacy_note);
       if (d.stale_note) notes += listState("partial", d.stale_note);
-      box.innerHTML = '<div class="kb-pad">' +
+      box.innerHTML = '<div class="kb-detail-toolbar"><h3>反馈详情</h3>' +
+        (hasPerm("问题处理") ? '<div class="kb-actions"><button type="button" class="kb-btn" id="kb-fb-issue">记为问题</button></div>' : '') + '</div><div class="kb-pad">' +
         "<p>" + badge(feedbackLabel(d), feedbackTone(d)) + " " + fbVersionBadge(d) + "</p>" + notes +
         kv("反馈时间", escapeHtml(d.feedback_at ? fmtTime(d.feedback_at, tz) : "—")) +
         kv("账号", escapeHtml(accountName(d))) +
@@ -1116,9 +1340,6 @@
         kv("逻辑回合", escapeHtml(d.logical_round_id || "—")) +
         kv("Route", escapeHtml(d.route || "未记录")) +
         kv("回复生成时间", escapeHtml(d.reply_created_at ? fmtTime(d.reply_created_at, tz) : "—")) +
-        kv("问题处理", hasPerm("问题处理")
-          ? '<button type="button" class="kb-btn" id="kb-fb-issue">记为问题</button>'
-          : escapeHtml("无问题处理权限")) +
         block("问题", d.question || "") +
         block("被评价的回答", d.rated_content || "") +
         '<p class="kb-muted kb-list-note">只读：管理员不能创建、撤销或更正用户评价。时间：' + escapeHtml(tz) + "</p></div>";
@@ -1247,17 +1468,49 @@
       hitLine + "</button>";
   }
 
-  async function paintConvDetail(box, id) {
+  async function paintConvDetail(box, id, opts) {
+    const token = {}, area = state.area;
+    state.convLoadToken = token;
+    state.convExecView = null;
+    state.usageView = null;
     box.innerHTML = '<div class="kb-pad"><p class="kb-muted">加载详情…</p></div>';
     try {
-      const d = await api("/admin/conversations/" + encodeURIComponent(id));
-      if (state.qaId !== id || state.qaSeg !== "convs") return;
+      const query = opts && opts.cutoff ? '?'+new URLSearchParams({cutoff:opts.cutoff}).toString() : '';
+      const d = await api("/admin/conversations/" + encodeURIComponent(id)+query);
+      if (!box.isConnected || state.area !== area || state.qaId !== id || state.qaSeg !== "convs" || state.convLoadToken !== token) return;
+      if (!(opts && opts.preserveSelection) && (!state.convDetail || state.convDetail.id !== id)) state.convVerPick = {};
       state.convDetail = d;
-      state.convVerPick = {};
       state.purgeAsk = "";
       renderConvDetail(box);
     } catch (e) {
+      if (!box.isConnected || state.area !== area || state.qaId !== id || state.qaSeg !== "convs" || state.convLoadToken !== token) return;
       box.innerHTML = '<p class="kb-err" style="padding:16px">' + escapeHtml(e.message) + "</p>";
+    }
+  }
+
+  async function openConvExecution(box, eid, origin) {
+    if (!hasPerm('问答明细')) return;
+    const token = {convId:origin.id,execId:eid}, area = state.area;
+    state.convExecView = token;
+    const back = '<div class="kb-pad"><button class="kb-btn" type="button" id="convExecBack">← 返回会话</button></div>';
+    function bindBack() {
+      const button = document.getElementById('convExecBack');
+      if (button) button.onclick = () => paintConvDetail(box,origin.id,{preserveSelection:true,cutoff:origin.usage_cutoff});
+    }
+    function current() {return box.isConnected && state.area === area && state.qaId === origin.id && state.qaSeg === 'convs' && state.convExecView === token;}
+    box.innerHTML = back+'<div class="kb-pad"><p class="kb-muted">加载执行 '+escapeHtml(eid)+'…</p></div>';
+    bindBack();
+    try {
+      const full = await api('/rounds/'+encodeURIComponent(eid));
+      if (!current()) return;
+      if (full.round_id !== eid || full.conv_id !== origin.id) throw new Error('目标执行关系不一致，未替换为其他记录');
+      box.innerHTML = back+detailFromRow(full,false);
+      bindBack();
+      bindContextButtons(box,eid,origin.id);
+    } catch(e) {
+      if (!current()) return;
+      box.innerHTML = back+'<p class="kb-err" style="padding:16px">'+escapeHtml(e.message || '执行暂时无法读取')+'</p>';
+      bindBack();
     }
   }
 
@@ -1302,8 +1555,20 @@
       ? '<p class="kb-muted">问 · <span class="kb-mono">' + escapeHtml(g.user.msg_id) + "</span> · " +
         escapeHtml(fmtTime(g.user.created_at, tz)) + '</p><pre class="kb-pre">' + escapeHtml(g.user.content) + "</pre>"
       : '<p class="kb-muted">本回合没有 User 记录</p>';
+    let usage = '<div class="kb-block kb-usage"><h4>问句实际用量与执行</h4>';
+    if (g.actual_usage) {
+      usage += '<p>问句已知小计 · '+(g.actual_usage.complete ? '已记录范围完整' : '覆盖不完整')+'</p>'+usageValues(g.actual_usage.known_subtotal);
+      usage += '<p class="kb-muted">包含成功、失败、取消及未保存回答的真实执行；共享请求只计一次，真实重发分别计量。</p>';
+    } else usage += '<p class="kb-muted">原问句执行关系未知或来源无法读取，不能从回答版本推断全部尝试或完整0。</p>';
+    (g.executions || []).forEach(ex=>{
+      const id=escapeHtml(ex.exec_id);
+      const button=hasPerm('问答明细') ? '<button class="kb-link kb-mono" type="button" data-conv-exec="'+id+'">'+id+'</button>' : '<span class="kb-mono">'+id+'</span>';
+      usage += '<p>'+button+' · '+escapeHtml(ex.exec_state || '状态未知')+' · '+(ex.assistant_msg_id ? '已保存回答' : '没有已保存回答')+' · '+(ex.complete ? '已记录范围完整' : '覆盖不完整')+'</p>'+usageValues(ex.known_subtotal);
+    });
+    if (!hasPerm('问答明细')) usage += '<p class="kb-muted">执行详情需问答明细权限。</p>';
+    usage += '</div>';
     return '<div class="kb-conv-round"><p class="kb-muted kb-mono">回合 ' + escapeHtml(g.round_id) + "</p>" +
-      user + refs + tabs + (shown ? convVersionHtml(g, shown, tz) : '<p class="kb-muted">没有已保存的回答</p>') + "</div>";
+      user + usage + refs + tabs + (shown ? convVersionHtml(g, shown, tz) : '<p class="kb-muted">没有已保存的回答</p>') + "</div>";
   }
 
   function renderConvDetail(box) {
@@ -1325,8 +1590,10 @@
       kv("清空", escapeHtml(d.clear_count ? d.clear_count + " 次，最近 " + fmtTime(d.last_clear_at, tz) : "未发生")) +
       kv("当前交互状态", stateText) +
       '<p class="kb-muted kb-list-note">只读查阅：不改原话、不代评价、不改默认版本、不处理忙碌或阻塞。时间：' + escapeHtml(tz) + "</p>" +
-      purgeBar(d) + "</div>";
+      purgeBar(d) + '<p class="kb-muted">用量范围：全部源执行，按执行开始时间；数据截止 '+escapeHtml(fmtTime(d.usage_cutoff,tz))+'（'+escapeHtml(tz)+'）</p>'+usageSummaryHtml(d.actual_usage,'会话实际 LLM 用量',d.usage_error) +
+      (hasPerm('问答明细') ? '<button class="kb-btn" type="button" id="convUsageDrill">查看会话用量执行</button>' : '<p class="kb-muted">会话用量下钻需问答明细权限。</p>') + "</div>";
     let body = "";
+    if (d.usage_error) body += '<div class="kb-pad"><p class="kb-err">'+escapeHtml(d.usage_error)+'</p></div>';
     if (d.legacy_note) {
       body += '<div class="kb-pad">' + listState("partial", d.legacy_note) +
         (d.payload_messages || []).map(function (m) {
@@ -1357,12 +1624,11 @@
     });
     box.querySelectorAll("[data-conv-exec]").forEach(function (btn) {
       btn.onclick = function () {
-        state.qaSeg = "rounds";
-        state.qaId = btn.getAttribute("data-conv-exec");
-        state.qaQ = "";
-        pageQa();
+        return openConvExecution(box,btn.getAttribute("data-conv-exec"),d);
       };
     });
+    const usageDrill=document.getElementById('convUsageDrill');
+    if (usageDrill) usageDrill.onclick=()=>openUsageExecutions(box,d.usage_query,{kind:'conv',id:d.id});
     bindPurge(box, d);
   }
 
@@ -1431,47 +1697,56 @@
   }
 
   function diagSectionHtml() {
-    return '<section class="kb-card kb-diag"><div class="kb-card-h"><span>健康与异常</span>' +
+    return '<div class="kb-status-layout"><section class="kb-card kb-diag"><div class="kb-card-h"><span>依赖快照</span>' +
       '<button type="button" class="kb-link" id="diagReload">刷新快照</button></div>' +
-      '<div id="diagSnap" class="kb-pad"><p class="kb-muted">加载中…</p></div>' +
-      '<div class="kb-split kb-diag-split"><div id="diagList" class="kb-card"></div><div id="diagDetail" class="kb-card"></div></div></section>';
+      '<div id="diagSnap"><p class="kb-muted kb-pad">加载中…</p></div></section>' +
+      '<section class="kb-card kb-diag-events"><div class="kb-card-h"><span>异常排查</span><span class="kb-muted">左侧选记录，右侧看详情</span></div>' +
+      '<div class="kb-split kb-diag-split"><div id="diagList" class="kb-card" aria-label="异常记录"></div><div id="diagDetail" class="kb-card" aria-label="异常详情"></div></div></section></div>';
   }
 
   function diagCardHtml(it, tz) {
     const rows = [];
-    if (it.db_ping != null) rows.push(kv("数据库 ping", escapeHtml(it.db_ping ? "可连通" : "失败")));
-    if (it.qdrant_ready != null) rows.push(kv("Qdrant / 索引", escapeHtml((it.qdrant_ready ? "可达" : "不可达") + " / " + (it.index_ready ? "就绪" : "未就绪") + " · " + it.chunk_count + " 块")));
-    if (it.keys) rows.push(kv("Key 配置", escapeHtml("DashScope " + it.keys.dashscope + " · DeepSeek " + it.keys.deepseek)));
+    if (it.db_ping != null) rows.push(it.db_ping ? "数据库可连通" : "数据库连接失败");
+    if (it.qdrant_ready != null) rows.push("Qdrant " + (it.qdrant_ready ? "可达" : "不可达") + " / 索引" + (it.index_ready ? "就绪" : "未就绪") + " · " + it.chunk_count + " 块");
+    if (it.keys) rows.push("DashScope " + it.keys.dashscope + " · DeepSeek " + it.keys.deepseek);
     if (it.recent) {
-      rows.push(kv("近 " + it.recent.window_hours + " 小时异常", escapeHtml(String(it.recent.total) +
-        (it.recent.last_at ? "，最近 " + fmtTime(it.recent.last_at, tz) : ""))));
+      rows.push("近 " + it.recent.window_hours + " 小时异常 " + it.recent.total +
+        (it.recent.last_at ? "，最近 " + fmtTime(it.recent.last_at, tz) : ""));
     }
-    if (it.integrity) {
-      rows.push(kv("审计失败计数", escapeHtml("读取 " + it.integrity.read_audit_failures + " · 结果 " +
-        it.integrity.result_audit_failures + " · 阻断 " + it.integrity.blocked_high_risk)));
-    }
-    return '<div class="kb-diag-card"><p><strong>' + escapeHtml(it.label) + "</strong> " + diagStatusBadge(it.status) + "</p>" +
-      rows.join("") + (it.impact ? '<p class="kb-muted">' + escapeHtml(it.impact) + "</p>" : "") +
-      '<p class="kb-muted">' + escapeHtml(it.note || "") + "</p></div>";
+    if (it.integrity) rows.push("审计失败：读取 " + it.integrity.read_audit_failures + " · 结果 " +
+      it.integrity.result_audit_failures + " · 阻断 " + it.integrity.blocked_high_risk);
+    if (it.bound_version) rows.push("生效包 " + it.bound_version);
+    return '<tr><th scope="row">' + escapeHtml(it.label) + '</th><td>' + diagStatusBadge(it.status) + '</td><td>' +
+      rows.map(function (row) { return '<p>' + escapeHtml(row) + '</p>'; }).join('') +
+      (!rows.length ? '<p class="kb-muted">' + escapeHtml(it.note || '暂无观测数据') + '</p>' : '') + '</td><td>' +
+      '<details class="kb-diag-note"><summary>说明</summary>' + (it.impact ? '<p>' + escapeHtml(it.impact) + '</p>' : '') +
+      '<p>' + escapeHtml(it.note || '') + '</p></details></td></tr>';
   }
 
   async function paintDiag() {
     const snap = document.getElementById("diagSnap");
     if (!snap) return;
+    const token = {}; state.diagLoadToken = token;
     const reload = document.getElementById("diagReload");
     if (reload) reload.onclick = function () { state.diagSel = ""; paintDiag(); };
     try {
       const d = await api("/admin/diagnostics");
-      if (!snap.isConnected) return;
+      if (!snap.isConnected || state.diagLoadToken !== token) return;
       const tz = d.tz || DEFAULT_TZ;
+      const counts = {};
+      (d.items || []).forEach(function (it) { counts[it.status] = (counts[it.status] || 0) + 1; });
       snap.innerHTML = (d.observation && d.observation.limited ? listState("partial", "诊断记录写入或读取失败，观察受限；无记录不等于零失败。") : "") +
-        '<div class="kb-diag-grid">' + (d.items || []).map(function (it) { return diagCardHtml(it, tz); }).join("") + "</div>" +
+        '<div class="kb-diag-summary">' + Object.keys(counts).map(function (st) {
+          const s = DIAG_STATUS[st] || DIAG_STATUS.unknown; return badge(s[0] + ' ' + counts[st], s[1]);
+        }).join('') + '</div><div class="kb-table-wrap"><table class="kb-table kb-diag-table"><thead><tr><th>组件</th><th>状态</th><th>当前观测</th><th>诊断说明</th></tr></thead><tbody>' +
+        (d.items || []).map(function (it) { return diagCardHtml(it, tz); }).join("") + "</tbody></table></div>" +
         '<p class="kb-muted kb-list-note">检查于 ' + escapeHtml(fmtTime(d.checked_at, tz)) + "（" + escapeHtml(tz) +
         "）。打开本页只做数据库与 Qdrant 连通检查，不调用模型、不重建索引。</p>";
     } catch (e) {
+      if (!snap.isConnected || state.diagLoadToken !== token) return;
       snap.innerHTML = listError(e);
     }
-    if (snap.isConnected) await paintDiagList();
+    if (snap.isConnected && state.diagLoadToken === token) await paintDiagList();
   }
 
   async function paintDiagList() {
@@ -1539,15 +1814,15 @@
         rows.push(kv("执行当前保存状态", escapeHtml(ex ? ("消息 " + (ex.msg_save || "未知") + " · Runtime " + (ex.runtime_save || "未知")) : "未知/待核对")));
       }
       if (d.retries_note) rows.push(kv("后端已做的补写", escapeHtml(d.retries_note)));
-      rows.push(kv("关联问题", hasPerm("问题处理")
-        ? '<button type="button" class="kb-btn" id="kb-diag-issue">记为问题</button>'
-        : escapeHtml("无问题处理权限")));
       rows.push(kv("查看记录", escapeHtml(d.acks.length ? d.acks.map(function (a) {
         return (a.actor_username || a.actor_id || "—") + " · " + fmtTime(a.ts, tz);
       }).join("；") : "还没人查看")));
-      box.innerHTML = '<div class="kb-pad">' + rows.join("") +
-        '<p class="kb-muted kb-list-note">' + escapeHtml(d.note || "") + "</p>" +
-        '<div class="kb-actions"><button type="button" class="kb-btn" id="diagAck">标记已查看</button></div></div>';
+      box.innerHTML = '<div class="kb-detail-toolbar"><h3>异常详情</h3><div class="kb-actions">' +
+        '<button type="button" class="kb-btn" id="diagAck">标记已查看</button>' +
+        (hasPerm("问题处理") ? '<button type="button" class="kb-btn" id="kb-diag-issue">记为问题</button>' : '') +
+        '</div><p class="kb-action-note">已查看仅记录阅读；需要持续处理时，记为问题。</p></div>' +
+        '<div class="kb-pad kb-diag-detail">' + rows.join("") +
+        '<p class="kb-muted">' + escapeHtml(d.note || "") + "</p></div>";
       document.getElementById("diagAck").onclick = async function (ev) {
         ev.target.disabled = true;
         try {
@@ -1687,51 +1962,636 @@
     return rows;
   }
 
+  function promptRole(id) {
+    const roles = {
+      router: ['请求分流', '入口环节：判断请求属于知识问答、对话任务、确认、闲聊、澄清或服务范围之外，并判断是否需要历史上下文。'],
+      task_prep: ['任务准备与追溯', '路由之后：整理本轮要执行的任务、排除项与信息缺口；必要时恢复此前对话中的任务背景。'],
+      rewriter: ['检索问题整理', '知识检索之前：结合任务与上下文，生成独立检索问题和回答约束。'],
+      check: ['证据检查', '答案草稿生成之后：依据本轮知识原文核验结论、条件、对象、引用及任务范围，返回通过或需修正的问题。'],
+      repair: ['答案修正', '证据检查发现实质问题之后：依据问题与原文修正草稿，最多一次，修正后再次检查。'],
+      smalltalk: ['闲聊回复', '闲聊分支：处理问候和无业务任务的社交表达，不补充平台业务规则。'],
+      clarify: ['澄清追问', '信息不足、指向不明或任务尚不可执行时：提出必要的澄清问题。'],
+      restate: ['对话内容重述', '仅重述已有对话的任务：整理已说过的内容，不核验或新增业务事实。'],
+      recall: ['历史查找动作', '历史追溯环节：决定搜索、读取、继续或停止，在本轮有限预算内查找更早的聊天记录。'],
+      generate: ['答案生成', '根据任务、上下文和检索证据撰写答案；完整 Generate 槽位尚未接入，目前编辑下方的回答系统 Prompt。']
+    };
+    const role = roles[id] || [id, '当前职责的 Prompt 正文。'];
+    return {name:role[0], description:role[1]};
+  }
+
+  function sameConfigValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(function (key) {
+      return Object.prototype.hasOwnProperty.call(b,key) && sameConfigValue(a[key],b[key]);
+    });
+  }
+
+  function configPoolBody(editor) {
+    return Array.from(editor.querySelectorAll('[data-phrase-row]')).map(function (row) {
+      return {text:row.querySelector('[data-phrase-text]').value,enabled:row.querySelector('[data-phrase-enabled]').checked};
+    });
+  }
+
+  function configPhraseRow(item,editable) {
+    return '<div class="kb-phrase-row" data-phrase-row><label class="kb-field"><span class="kb-sr-only">话术正文</span><textarea data-phrase-text aria-label="话术正文"' + (editable ? '' : ' readonly') + '>' + escapeHtml(item.text || '') + '</textarea></label>' +
+      '<label class="kb-check"><input type="checkbox" data-phrase-enabled' + (item.enabled===false ? '' : ' checked') + (editable ? '' : ' disabled') + '>启用</label>' +
+      (editable ? '<button type="button" class="kb-btn" data-phrase-remove aria-label="删除此条话术">删除</button>' : '') + '</div>';
+  }
+
+  function configPromptEditorHtml(cfg) {
+    const visible=cfg.visible || {}, edit=cfg.editable || {}, wr=cfg.draft || cfg.writable || {};
+    const published=cfg.published || {}, old=Object.fromEntries((cfg.published_prompts || []).map(function (slot) { return [slot.id,slot.text]; }));
+    const entries=[];
+    if (visible.prompt) (cfg.prompts || []).forEach(function (slot) {
+      const connected=slot.connected, key=connected ? slot.id : 'system_prompt', role=promptRole(slot.id);
+      entries.push({key:key,title:role.name,description:role.description,text:connected ? slot.text : wr.system_prompt || '',before:connected ? old[slot.id] : published.system_prompt,
+        connected:connected,editable:edit.prompt,category:'Prompt'});
+    });
+    if (visible.config) ['ack','scope'].forEach(function (kind) {
+      entries.push({key:kind + '_pool',kind:kind,title:kind==='ack' ? '确认话术' : '范围话术',description:kind==='ack' ? '没有新任务的感谢、接受或收口表达，直接使用启用的话术。' : '超出服务范围时，说明可以处理的业务边界。',
+        text:(cfg.pools || {})[kind] || [],before:(published.pools || {})[kind] || [],editable:edit.config,category:'话术'});
+    });
+    function changed(entry) { return cfg.draft && (entry.kind ? poolText(entry.text)!==poolText(entry.before) : entry.text!==entry.before); }
+    const selected=entries.some(function (entry) { return entry.key===state.configPromptPick; }) ? state.configPromptPick : (entries[0] || {}).key;
+    return '<section class="kb-card kb-config-prompt-layout"><aside class="kb-prompt-sidebar" aria-label="Prompt 与话术内容"><h3>编辑内容</h3>' +
+      entries.map(function (entry,index) { return '<button type="button" class="kb-prompt-pick" data-prompt-pick="' + entry.key + '" aria-pressed="' + (entry.key===selected) + '" aria-controls="cfgEditor' + index + '"><span>' + escapeHtml(entry.title) + '</span>' + (changed(entry) ? '<span class="kb-prompt-dot" aria-label="有草稿修改"></span>' : '') + '</button>'; }).join('') +
+      '</aside><div class="kb-prompt-workspace">' + entries.map(function (entry,index) {
+        const mark=changed(entry) ? '<span class="kb-draft-mark" data-draft-field="' + entry.key + '">' + entry.category + ' · 草稿</span>' : '';
+        const id='cfgCompare' + index;
+        return '<section class="kb-config-prompt-pane" id="cfgEditor' + index + '" data-prompt-pane="' + entry.key + '"' + (entry.key===selected ? '' : ' hidden') + '><header class="kb-prompt-editor-head"><div class="kb-section-head"><h3>' + escapeHtml(entry.title) + mark + '</h3>' + badge(entry.editable ? '可编辑' : '只读','muted') + '</div><p class="kb-muted">' + escapeHtml(entry.description) + '</p>' +
+          (!entry.kind ? '<label class="kb-check"><input type="checkbox" data-config-ui data-prompt-compare="' + entry.key + '" aria-controls="' + id + '">对比当前生效</label>' : '') + '</header>' +
+          (entry.kind ? '<div class="kb-phrase-editor" data-pool-editor="' + entry.kind + '"><div class="kb-phrase-rows">' + entry.text.map(function (item) { return configPhraseRow(item,entry.editable); }).join('') + '</div>' +
+            (entry.editable ? '<button type="button" class="kb-btn" data-phrase-add>添加话术</button>' : '') + '</div>' :
+            '<div class="kb-prompt-edit-panes" data-prompt-edit-panes><label class="kb-field kb-prompt-published" id="' + id + '" hidden><span>当前生效</span><textarea readonly aria-label="' + escapeHtml(entry.title + ' 当前生效') + '">' + escapeHtml(entry.before===undefined ? '无法读取当前生效内容' : entry.before) + '</textarea></label>' +
+            '<label class="kb-field"><span>' + (cfg.draft ? '已保存草稿，可继续修改' : '当前生效内容，修改后保存为草稿') + '</span><textarea ' + (entry.connected ? 'data-slot="' + entry.key + '"' : 'name="system_prompt"') + ' aria-label="' + escapeHtml(entry.title + ' 正文') + '"' + (entry.editable ? '' : ' readonly') + '>' + escapeHtml(entry.text) + '</textarea></label></div>') + '</section>';
+      }).join('') + '<footer class="kb-prompt-editor-foot"><span class="kb-muted" id="cfgEditorSaveState" role="status">' + (cfg.draft ? '已保存草稿 · 修订 ' + cfg.draft_rev : '修改后保存为草稿') + '</span><div class="kb-actions">' +
+      (edit.config || edit.prompt ? '<button type="button" class="kb-btn" data-config-save>保存草稿</button><button type="button" class="kb-btn primary" data-config-save-test>保存并去测试</button>' : '<button type="button" class="kb-btn" data-config-edit-test>去测试</button>') + '</div></footer></div></section>';
+  }
+
+  function bindConfigPromptEditor(form) {
+    form.selectPrompt=function (key) {
+      const picks=Array.from(form.querySelectorAll('[data-prompt-pick]'));
+      if (!picks.some(function (btn) { return btn.dataset.promptPick===key; })) return;
+      state.configPromptPick=key;
+      picks.forEach(function (btn) { btn.setAttribute('aria-pressed',String(btn.dataset.promptPick===key)); });
+      form.querySelectorAll('[data-prompt-pane]').forEach(function (pane) { pane.hidden=pane.dataset.promptPane!==key; });
+    };
+    form.querySelectorAll('[data-prompt-pick]').forEach(function (btn) { btn.onclick=function () { form.selectPrompt(btn.dataset.promptPick); }; });
+    form.querySelectorAll('[data-prompt-compare]').forEach(function (toggle) { toggle.onchange=function () {
+      const pane=toggle.closest('[data-prompt-pane]');pane.querySelector('.kb-prompt-published').hidden=!toggle.checked;pane.querySelector('[data-prompt-edit-panes]').classList.toggle('is-comparing',toggle.checked);
+    }; });
+    form.querySelectorAll('[data-pool-editor]').forEach(function (editor) {
+      editor.onclick=function (event) {
+        const remove=event.target.closest('[data-phrase-remove]'), add=event.target.closest('[data-phrase-add]');
+        if (!remove && !add) return;
+        if (!state.configView.editable.config) return;
+        if (remove) remove.closest('[data-phrase-row]').remove();
+        if (add) editor.querySelector('.kb-phrase-rows').insertAdjacentHTML('beforeend',configPhraseRow({text:'',enabled:true},true));
+        form.markConfigDirty();
+      };
+    });
+    form.querySelectorAll('[data-config-edit-test]').forEach(function (btn) { btn.onclick=function () { setConfigTab('test'); }; });
+  }
+
+  function configDraftBody(form, view) {
+    const body = {rev:Number(form.dataset.rev)};
+    const current = view.draft || view.writable || {};
+    function changed(key, value, before) { if (!sameConfigValue(value,before)) body[key] = value; }
+    form.querySelectorAll('[name]').forEach(function (node) {
+      if (node.readOnly || node.disabled || node.name === 'publish_reason' || node.name === 'recall_budget_mode') return;
+      if (node.name.indexOf('budget_') === 0 || node.name.indexOf('test_') === 0) return;
+      if (node.name === 'ack_pool' || node.name === 'scope_pool') {
+        const kind = node.name === 'ack_pool' ? 'ack' : 'scope';
+        changed(node.name,parsePool(node.value),parsePool(poolText(view.pools && view.pools[kind])));
+      } else if (node.name === 'history_recovery') changed(node.name,node.checked,view.history_recovery !== false);
+      else changed(node.name,node.type === 'number' ? Number(node.value) : node.value,current[node.name]);
+    });
+    if (view.editable.config) {
+      ['ack','scope'].forEach(function (kind) {
+        const editor=form.querySelector('[data-pool-editor="' + kind + '"]');
+        if (editor) changed(kind + '_pool',configPoolBody(editor),((view.pools || {})[kind] || []).map(function (item) { return {text:item.text || '',enabled:item.enabled!==false}; }));
+      });
+      ['budget_', 'test_'].forEach(function (prefix) {
+        const key = prefix === 'budget_' ? 'recall_budget' : 'test_budget';
+        const mode = form.querySelector('[name=recall_budget_mode]');
+        if (key === 'recall_budget' && mode && mode.value === 'default') {
+          changed(key,null,view.recall_budget == null ? null : view.recall_budget);
+          return;
+        }
+        const values = {};
+        form.querySelectorAll('[name^="' + prefix + '"]').forEach(function (node) {
+          values[node.name.slice(prefix.length)] = node.value.trim() ? Number(node.value) : '';
+        });
+        changed(key,values,view[key]);
+      });
+    }
+    const before = Object.fromEntries((view.prompts || []).map(function (slot) { return [slot.id,slot.text]; }));
+    const prompts = {};
+    form.querySelectorAll('[data-slot]').forEach(function (node) {
+      if (!node.readOnly && node.value !== before[node.dataset.slot]) prompts[node.dataset.slot] = node.value;
+    });
+    if (Object.keys(prompts).length) body.prompts = prompts;
+    return body;
+  }
+
+  // 以相同原文行作为锚点；删增行配对并留空，保持两个窗口位置一致。
+  function promptDiffRows(oldText, newText) {
+    const a = String(oldText).split('\n'), b = String(newText).split('\n');
+    const rows = [];
+    function replacements(left, right) {
+      for (let i=0;i<Math.max(left.length,right.length);i++) rows.push({old:left[i],next:right[i],changed:true});
+    }
+    if (a.length*b.length > 1000000) { replacements(a,b); return rows; }
+    const table = Array.from({length:a.length+1},function () { return new Uint32Array(b.length+1); });
+    for (let i=a.length-1;i>=0;i--) for (let j=b.length-1;j>=0;j--) {
+      table[i][j] = a[i] === b[j] ? table[i+1][j+1]+1 : Math.max(table[i+1][j],table[i][j+1]);
+    }
+    let i=0,j=0,left=[],right=[];
+    function flush() { replacements(left,right); left=[]; right=[]; }
+    while (i<a.length || j<b.length) {
+      if (i<a.length && j<b.length && a[i] === b[j]) {
+        flush(); rows.push({old:a[i],next:b[j],changed:false}); i++;j++;
+      } else if (i<a.length && (j===b.length || table[i+1][j]>=table[i][j+1])) left.push(a[i++]);
+      else right.push(b[j++]);
+    }
+    flush(); return rows;
+  }
+
+  function promptDiffLine(row, side) {
+    const text = side === 'old' ? row.old : row.next;
+    if (text === undefined) return '<div class="kb-diff-line kb-diff-gap" aria-hidden="true"></div>';
+    if (!row.changed) return '<div class="kb-diff-line">' + escapeHtml(text) + '</div>';
+    const a = Array.from(row.old || ''), b = Array.from(row.next || '');
+    let start=0,end=0;
+    while (start<Math.min(a.length,b.length) && a[start]===b[start]) start++;
+    while (end<Math.min(a.length,b.length)-start && a[a.length-1-end]===b[b.length-1-end]) end++;
+    const chars = side === 'old' ? a : b;
+    const tag = side === 'old' ? 'del' : 'ins';
+    return '<div class="kb-diff-line">' + escapeHtml(chars.slice(0,start).join('')) + '<' + tag + '>' +
+      escapeHtml(chars.slice(start,chars.length-end).join('')) + '</' + tag + '>' +
+      escapeHtml(end ? chars.slice(-end).join('') : '') + '</div>';
+  }
+
+  function configReviewChanges(cfg) {
+    const published = cfg.published || {};
+    const next = Object.assign({},cfg.draft,cfg.visible && cfg.visible.config === false ? {} :
+      {pools:cfg.pools,history_recovery:cfg.history_recovery,recall_budget:cfg.recall_budget,test_budget:cfg.test_budget});
+    const oldSlots = Object.fromEntries((cfg.published_prompts || []).map(function (slot) { return [slot.id,slot]; }));
+    const changes = [];
+    (cfg.prompts || []).filter(function (slot) { return slot.connected; }).forEach(function (slot) {
+      const old = oldSlots[slot.id];
+      if (!old) throw new Error('无法读取当前生效的 ' + slot.title + '，请刷新后重试');
+      if (slot.text === old.text) return;
+      const role = promptRole(slot.id);
+      changes.push({id:slot.id,title:role.name + ' · ' + slot.title + '（' + slot.id + '）',
+        description:role.description,old:old.text,next:slot.text,prompt:true,category:'Prompt'});
+    });
+    Object.keys(next).filter(function (key) { return key !== 'prompts' && !sameConfigValue(published[key],next[key]); }).forEach(function (key) {
+      function readable(value) {
+        if (key === 'recall_budget' && value == null) return '使用系统默认有限预算';
+        if (typeof value === 'boolean') return value ? '启用' : '停用';
+        if (key === 'pools') return ['ack','scope'].map(function (kind) {
+          return (kind==='ack' ? '确认话术池' : '范围话术池') + '\n' + poolText(value && value[kind]);
+        }).join('\n\n');
+        if (value && typeof value === 'object') {
+          const labels = {calls:'调用次数上限',steps:'步骤上限',parallel:'最大并行数',tokens:'token 上限',timeout_seconds:'截止时间（秒）'};
+          return Object.keys(value).map(function (k) { return (labels[k] || k) + '：' + (value[k] === '' ? '未填写' : value[k]); }).join('\n');
+        }
+        return String(value == null ? '未配置' : value);
+      }
+      changes.push({id:key,title:fieldLabel(key),description:'',old:readable(published[key]),next:readable(next[key]),prompt:isLongField(key),category:key === 'pools' ? '话术' : isLongField(key) ? 'Prompt' : '参数'});
+    });
+    return changes;
+  }
+
+  function configReviewHtml(changes, options) {
+    const opts = options || {}, oldLabel = opts.oldLabel || '当前生效', newLabel = opts.newLabel || '待发布';
+    return '<p class="kb-muted">' + escapeHtml(opts.summaryLabel || '本次修改') + '：' + escapeHtml(changes.map(function (item) { return item.title; }).join('、') || '已留存字段无内容变更') +
+      '</p><p class="kb-muted">左侧为' + escapeHtml(oldLabel) + '，右侧为' + escapeHtml(newLabel) + '；双窗口同步滚动。红色删除线表示旧版删改文字，红色下划线表示新版新增文字。</p>' + changes.map(function (item) {
+      const rows = promptDiffRows(item.old,item.next);
+      return '<details class="kb-slot kb-prompt-review' + (item.prompt ? '' : ' kb-value-review') + '" data-prompt-review="' + escapeHtml(item.id) + '"' + (opts.collapsed ? '' : ' open') + '><summary><span class="kb-slot-label"><span>' + escapeHtml(item.title) + '</span>' +
+        (item.description ? '<small class="kb-muted kb-slot-description">' + escapeHtml(item.description) + '</small>' : '') + '</span>' + badge(item.category + ' · ' + (item.unknown ? '记录不完整' : opts.badgeText || '草稿'),'muted') + '</summary>' +
+        '<div class="kb-diff">' + ['old','new'].map(function (side) {
+          const label = side==='old' ? oldLabel : newLabel;
+          return '<div><h4>' + escapeHtml(label) + '</h4><div class="kb-prompt-diff-scroll" data-diff-side="' + side + '" tabindex="0" role="region" aria-label="' +
+            escapeHtml(item.title + ' ' + label) + '">' + rows.map(function (row) { return promptDiffLine(row,side); }).join('') + '</div></div>';
+        }).join('') + '</div></details>';
+    }).join('');
+  }
+
+  function configCompatibilityHtml(cfg) {
+    const status=cfg.compatibility, edit=cfg.editable || {};
+    if (!cfg.draft || !status || status.ok) return '';
+    const names=(status.slots || []).map(function (id) { return promptRole(id).name; }).join('、');
+    return '<section class="kb-card kb-pad kb-compatibility" role="status"><h3>草稿需要补齐协议</h3><p>' +
+      escapeHtml(names ? names + '的输出协议需要更新。' : '草稿的协议声明需要更新。') +
+      '保留原正文，追加当前协议后保存为新修订，再重新运行发布必测。</p>' +
+      (edit.config && edit.prompt ? '<button type="button" class="kb-btn" id="cfgPrepare">保留正文，补齐协议并保存草稿</button>' : '<p class="kb-muted">请具有配置与 Prompt 编辑权限的人员处理。</p>') + '</section>';
+  }
+
+  function configChangeSummary(changes) {
+    return ['Prompt','参数','话术'].map(function (category) {
+      const count=changes.filter(function (item) { return item.category===category; }).length;
+      return count ? category + ' ' + count + ' 项' : '';
+    }).filter(Boolean).join('、') || '已留存字段无内容变更';
+  }
+
+  function configVersionsHtml(cfg) {
+    const versions=(cfg.versions || []).slice().sort(function (a,b) { return b.number-a.number; });
+    function item(id,title,subtitle,status,draft) {
+      return '<button type="button" class="kb-version-pick' + (draft ? ' kb-version-draft' : '') + '" ' +
+        (draft ? 'data-version-draft' : 'data-version="' + escapeHtml(id) + '"') +
+        ' aria-pressed="false" aria-controls="cfgVersionDetail"><span><b>' + title + '</b>' + status +
+        '</span><small>' + escapeHtml(subtitle) + '</small></button>';
+    }
+    return '<div class="kb-version-browser"><aside class="kb-version-sidebar" aria-label="配置版本"><h3>版本列表</h3><div class="kb-version-list">' +
+      (cfg.draft ? item('draft','草稿 · 修订 ' + escapeHtml(cfg.draft_rev),'相对当前生效版本的修改',badge('未发布','muted'),true) : '') +
+      versions.map(function (v) { return item(v.id,'V' + escapeHtml(v.number),v.reason || (v.initial ? '初始版本' : '未记录说明'),
+        badge(v.status==='current' ? '当前生效' : '历史版本',v.status==='current' ? 'ok' : 'muted'),false); }).join('') +
+      '</div></aside><section id="cfgVersionDetail" class="kb-version-detail" aria-label="版本详情" aria-busy="false">' + empty('请选择版本查看详情。') + '</section></div>';
+  }
+
+  function configVersionChanges(detail) {
+    const before = detail.before || {}, after = detail.after || {}, changes = [];
+    const known = ['recall_k','rerank_n','temperature','history_turns','history_recovery','recall_budget','test_budget','system_prompt','rewrite_prompt','pools'];
+    function readable(key,value) {
+      if (value===undefined) return '未留存，无法还原';
+      if (key==='pools') return ['ack','scope'].map(function (kind) { return (kind==='ack' ? '确认话术池' : '范围话术池') + '\n' + poolText(value && value[kind]); }).join('\n\n');
+      if (key==='recall_budget' && value==null) return '使用系统默认有限预算';
+      if (typeof value==='boolean') return value ? '启用' : '停用';
+      if (value && typeof value==='object') {
+        const labels={calls:'调用次数上限',steps:'步骤上限',parallel:'最大并行数',tokens:'token 上限',timeout_seconds:'截止时间（秒）'};
+        return Object.keys(value).sort().map(function (k) { return (labels[k] || k) + '：' + value[k]; }).join('\n');
+      }
+      return String(value==null ? '未配置' : value);
+    }
+    known.forEach(function (key) {
+      if (!(key in before) && !(key in after)) return;
+      const old=readable(key,before[key]), next=readable(key,after[key]);
+      if (old===next) return;
+      const title=key==='pools' ? '固定话术' : fieldLabel(key) + (key==='rewrite_prompt' || key==='history_turns' ? '（仅兼容存储）' : '');
+      changes.push({id:key,title:title,old:old,next:next,
+        prompt:isLongField(key),category:key==='pools' ? '话术' : isLongField(key) ? 'Prompt' : '参数',
+        unknown:!(key in before) || !(key in after)});
+    });
+    const oldSlots=before.prompts || {}, newSlots=after.prompts || {};
+    const slots=Array.from(new Set(Object.keys(oldSlots).concat(Object.keys(newSlots))));
+    const promptVisible='prompts' in before || 'prompts' in after;
+    let incompletePrompts=promptVisible && (!Object.keys(oldSlots).length || !Object.keys(newSlots).length);
+    slots.forEach(function (id) {
+      const unknown=!(id in oldSlots) || !(id in newSlots);
+      if (unknown) incompletePrompts=true;
+      if (!unknown && oldSlots[id]===newSlots[id]) return;
+      const role=promptRole(id);
+      changes.push({id:id,title:role.name + '（' + id + '）',description:role.description,
+        old:id in oldSlots ? oldSlots[id] : '未留存，无法还原',next:id in newSlots ? newSlots[id] : '未留存，无法还原',
+        prompt:true,category:'Prompt',unknown:unknown});
+    });
+    return {changes:changes,incompletePrompts:incompletePrompts};
+  }
+
+  function bindConfigVersions(form,cfg) {
+    let selection=0, selected=null;
+    const panel=document.getElementById('cfgVersionDetail'), entries=[];
+    ['[data-version-draft]','[data-version]'].forEach(function (selector) {
+      form.querySelectorAll(selector).forEach(function (btn) { entries.push({btn:btn,draft:selector==='[data-version-draft]'}); });
+    });
+    function current(token,entry) { return token===selection && selected===entry && state.area==='config' && form.isConnected && document.getElementById('cfgForm')===form; }
+    function show(html) {
+      panel.innerHTML=html; panel.scrollTop=0;bindPromptDiff(panel);
+      panel.querySelectorAll('[data-draft-edit]').forEach(function (btn) { btn.onclick=function () { setConfigTab((cfg.visible || {}).prompt ? 'prompts' : 'runtime'); }; });
+      panel.querySelectorAll('[data-draft-test]').forEach(function (btn) { btn.onclick=function () { setConfigTab('test'); }; });
+      panel.querySelectorAll('[data-draft-publish]').forEach(function (btn) { btn.onclick=function () { return document.getElementById('cfgPublish').onclick(); }; });
+      panel.querySelectorAll('[data-restore]').forEach(function (btn) { btn.onclick=function () { return form.restoreVersion(btn); }; });
+    }
+    form.setDraftReadiness=function (check) {
+      if (!selected || !selected.draft) return;
+      const status=panel.querySelector('[data-draft-readiness]');
+      if (status) { status.textContent=check.ready ? '发布校验通过' : '暂不能发布：' + check.message;status.className=check.ready ? 'kb-version-check is-ready' : 'kb-version-check'; }
+    };
+    entries.forEach(function (entry,index) {
+      entry.btn.onkeydown=function (event) {
+        const keys={ArrowDown:Math.min(index+1,entries.length-1),ArrowUp:Math.max(index-1,0),Home:0,End:entries.length-1};
+        if (!(event.key in keys)) return;
+        event.preventDefault();entries[keys[event.key]].btn.focus();entries[keys[event.key]].btn.onclick();
+      };
+      entry.btn.onclick=async function () {
+        if (selected===entry) return;
+        const token=++selection; selected=entry;
+        entries.forEach(function (other) { other.btn.setAttribute('aria-pressed',String(other===entry)); });
+        panel.setAttribute('aria-busy','false');
+        if (entry.draft) {
+          try {
+            const changes=configReviewChanges(cfg), edit=cfg.editable || {}, visible=cfg.visible || {};
+            show('<div class="kb-version-detail-head"><div><span class="kb-eyebrow">待发布修改</span><h3>草稿 · 修订 ' + escapeHtml(cfg.draft_rev) + '</h3></div>' + badge('未发布','muted') + '</div>' +
+              '<p class="kb-muted">相对当前生效版本 · ' + escapeHtml(configChangeSummary(changes)) + '</p>' +
+              '<div class="kb-version-actions">' + (edit.config || edit.prompt ? '<button type="button" class="kb-btn" data-draft-edit>继续编辑</button>' : '') +
+              (canConfigTest() ? '<button type="button" class="kb-btn" data-draft-test>去测试</button>' : '') +
+              (hasPerm('配置发布') && visible.config && visible.prompt ? '<button type="button" class="kb-btn primary" data-draft-publish>审阅发布</button>' : '') + '</div>' +
+              '<p class="kb-version-check" data-draft-readiness role="status">' + (visible.config && visible.prompt ? '正在检查发布条件…' : '发布校验需要配置与 Prompt 查看权限。') + '</p>' +
+              '<h4>修改内容</h4>' + configReviewHtml(changes,{collapsed:true}));
+            if (!visible.config || !visible.prompt) return;
+            const check=await api('/config/release-check?rev=' + cfg.draft_rev);
+            if (current(token,entry)) form.setDraftReadiness(check);
+          } catch (e) { if (current(token,entry)) form.setDraftReadiness({ready:false,message:e.message}); }
+          return;
+        }
+        panel.setAttribute('aria-busy','true');show('<p class="kb-muted">正在读取版本详情…</p>');
+        try {
+          const detail=await api('/config/versions/' + encodeURIComponent(entry.btn.dataset.version));
+          if (!current(token,entry)) return;
+          if (!detail.version || detail.version.id!==entry.btn.dataset.version) throw new Error('版本详情身份不一致，请重新选择');
+          const version=detail.version, result=configVersionChanges(detail), edit=cfg.editable || {};
+          let html='<div class="kb-version-detail-head"><h3>V' + escapeHtml(version.number) + '</h3>' +
+            badge(version.status==='current' ? '当前生效' : '历史版本',version.status==='current' ? 'ok' : 'muted') + '</div>' +
+            '<p class="kb-version-reason">发布说明：' + escapeHtml(version.reason || (version.initial ? '初始版本' : '未记录说明')) + '</p>' +
+            '<p class="kb-muted">' + escapeHtml(configChangeSummary(result.changes)) + '</p>' +
+            (version.status!=='current' && edit.config && edit.prompt ? '<div class="kb-version-actions"><button type="button" class="kb-btn" data-restore="' + escapeHtml(version.id) + '">恢复为草稿</button></div>' : '');
+          if (version.initial) html+='<p class="kb-muted">初始版本没有上一发布版本，以下为已留存的初始内容。</p>';
+          else if (!detail.before) html+='<p class="kb-muted">上一发布版本快照未留存，无法完整还原差异；以下为本版本留存内容。</p>';
+          if (result.incompletePrompts) html+='<p class="kb-muted">部分历史 Prompt 正文未留存，无法还原；不以当前默认 Prompt 补齐历史内容。</p>';
+          html+='<h4>修改内容</h4>' + configReviewHtml(result.changes,{oldLabel:version.previous_number ? 'V' + version.previous_number : '无上一版本',
+            newLabel:'V' + version.number,badgeText:'已发布',summaryLabel:version.initial || !detail.before ? '已留存内容' : '相对上一版本的修改',collapsed:true}) +
+            '<p class="kb-muted kb-version-id">包编号：' + escapeHtml(version.id) + '</p>';
+          show(html);
+        } catch (e) { if (current(token,entry)) show(listError(e)); }
+        finally { if (current(token,entry)) panel.setAttribute('aria-busy','false'); }
+      };
+    });
+    const draft=entries.find(function (entry) { return entry.draft; });
+    form.openDraftVersion=function () { if (draft) return draft.btn.onclick(); };
+    form.ensureVersionSelection=function () { if (!selected && entries.length) return (draft || entries.find(function (entry) { return entry.btn.dataset.version===cfg.package_id; }) || entries[0]).btn.onclick(); };
+    if (state.configTab==='versions') form.ensureVersionSelection();
+  }
+
+  function alignPromptDiff(card) {
+    const panes = card.querySelectorAll('[data-diff-side]');
+    if (panes.length !== 2 || !card.open) return;
+    const left = panes[0].children, right = panes[1].children;
+    Array.from(left).concat(Array.from(right)).forEach(function (line) { line.style.height = ''; });
+    for (let i=0;i<left.length;i++) {
+      const height = Math.max(left[i].getBoundingClientRect().height,right[i].getBoundingClientRect().height);
+      left[i].style.height = right[i].style.height = height + 'px';
+    }
+  }
+
+  function bindPromptDiff(panel) {
+    panel.querySelectorAll('.kb-prompt-review').forEach(function (card) {
+      const panes = card.querySelectorAll('[data-diff-side]');
+      card.ontoggle = function () { alignPromptDiff(card); };
+      panes.forEach(function (pane,i) {
+        pane.onscroll = function () { if (panes[1-i].scrollTop !== pane.scrollTop) panes[1-i].scrollTop = pane.scrollTop; };
+      });
+      alignPromptDiff(card);
+    });
+  }
+
+  function canConfigTest() {
+    return hasPerm('Prompt调试') && hasPerm('Prompt查看') && hasPerm('配置查看');
+  }
+
+  function configTestHtml(cfg) {
+    if (!cfg.draft) return '<section class="kb-card kb-pad">' + empty('暂无待测试修改，修改并保存草稿后即可测试。') + '<button type="button" class="kb-btn" data-config-edit>去修改配置</button></section>';
+    if (!canConfigTest()) return '<section class="kb-card kb-pad"><p class="kb-muted">测试需要 Prompt调试、Prompt查看和配置查看权限。</p></section>';
+    const knowledge=hasPerm('知识问答') || hasPerm('知识源查看');
+    return '<section class="kb-card kb-pad kb-config-suite-head"><div class="kb-section-head"><h3>测试本次修改</h3>' + badge('草稿 · 修订 ' + cfg.draft_rev,'muted') + '</div>' +
+      '<p class="kb-muted">根据已保存的修改自动匹配固定方案，点击即可测试。</p><div id="cfgTestPlan" aria-live="polite"><p class="kb-muted">进入测试后读取方案…</p></div>' +
+      '<div class="kb-actions"><button type="button" class="kb-btn primary" id="cfgTestStart">开始测试</button><button type="button" class="kb-btn" id="cfgTestCancel" hidden>停止测试</button><span class="kb-muted" id="cfgTestHint" role="status"></span></div></section>' +
+      '<div class="kb-config-test-layout"><section class="kb-card kb-pad kb-config-suite-results"><div class="kb-section-head"><h3>测试结果</h3><span id="cfgTestCount" class="kb-muted">尚未运行</span></div><progress id="cfgTestProgress" value="0" max="1" aria-label="固定测试进度"></progress><div id="cfgTestCases" aria-live="polite">' + empty('开始测试后，这里展示每个场景的回答和检查结果。') + '</div></section>' +
+      '<aside class="kb-card kb-pad kb-config-release-check"><h3>发布检查</h3><div id="cfgTestChecks" aria-live="polite"><p class="kb-muted">固定测试完成后自动进行原发布校验。</p></div>' +
+      (hasPerm('配置发布') ? '<button type="button" class="kb-btn primary" id="cfgTestReview" hidden>审阅发布</button>' : '') + '<p class="kb-muted">仅测试当前草稿；保存新修改后需重新测试。</p></aside></div>' +
+      '<details class="kb-card kb-pad kb-config-manual"><summary>手动试用（可选）</summary><p class="kb-muted">补充查看回答效果，不替代固定测试。' + (knowledge ? '' : '需要知识读取权限。') + '</p><div id="cfgTestOutput" class="kb-config-chat" aria-live="polite"></div>' +
+      '<label class="kb-field"><span>试用问题</span><textarea id="cfgTestInput" aria-label="试用问题" maxlength="12000" placeholder="输入想补充查看的问题"' + (knowledge ? '' : ' disabled') + '></textarea></label><button type="button" class="kb-btn" id="cfgManualStart">发送问题</button></details>';
+  }
+
+  function configTestIsCurrent(session) {
+    const cfg = state.configView;
+    return state.configTest === session && session.form.isConnected && !state.configDirty &&
+      !!cfg && !!cfg.draft && cfg.draft_rev === session.rev;
+  }
+
+  function configTestSummary(passed,total,check) {
+    const result='本次通过 ' + passed + '/' + total + '。';
+    if (!check.ready) return result + '暂不能发布：' + check.message;
+    return result + (passed===total ? '发布校验通过，可以审阅发布。' : '本修订已有合格发布证据；本次未通过项仍需检查。');
+  }
+
+  function configCaseResultHtml(item,row) {
+    const pending=row && ['queued','running'].includes(row.status);
+    const label=!row ? '待运行' : pending ? '运行中' : row.passed ? '通过' : row.status==='cancelled' ? '已停止' : row.error ? '运行异常' : '未通过';
+    const answer=row && row.output || (pending ? '正在生成回答…' : '暂无输出');
+    const rendered=window.KBMarkdown ? window.KBMarkdown.parse(answer,{safeText:true}) : escapeHtml(answer);
+    return '<details class="kb-config-case"' + (row && !pending && !row.passed ? ' open' : '') + '><summary><span>' + escapeHtml(item.title) + '</span>' + badge(label,row ? row.passed ? 'ok' : pending ? 'muted' : 'danger' : 'muted') + '</summary>' +
+      '<dl><dt>固定输入</dt><dd>' + escapeHtml(item.input) + '</dd><dt>通过要求</dt><dd>' + escapeHtml(item.expectation) + '</dd></dl>' +
+      (item.materials && item.materials.length ? '<details class="kb-config-fixture"><summary>查看固定资料</summary>' + item.materials.map(function (m) {return '<p>' + escapeHtml(typeof m==='string' ? m : m.content) + '</p>';}).join('') + '</details>' : '') +
+      (item.messages && item.messages.length ? '<details class="kb-config-fixture"><summary>查看固定对话</summary>' + item.messages.map(function (m) {return '<p>' + escapeHtml(m.role + '：' + m.content) + '</p>';}).join('') + '</details>' : '') +
+      '<div class="kb-config-answer">' + rendered + '</div>' + (row && row.error ? '<p class="kb-err">' + escapeHtml(row.error) + '</p>' : '') +
+      (row && row.assertion_results ? '<div class="kb-config-assertions">' + Object.entries(row.assertion_results).map(function (entry) { return '<span>' + escapeHtml(configAssertionLabel(entry[0])) + ' ' + (entry[1] ? '✓' : '✕') + '</span>'; }).join('') + '</div>' : '') + '</details>';
+  }
+
+  function configAssertionLabel(key) {
+    return {schema_ok:'输出结构',route:'处理分支',task_expectations:'任务范围',history_requirements:'历史要求',history_references:'历史身份与版本',response_constraint_contains:'表达约束',query_task_ids:'改写范围',execute_task_ids:'执行范围',completed_task_ids:'任务完成',consumer_task_ids:'环节一致性',recall_result:'历史查找结果',contains:'要求内容',number_unit:'期限数值与单位',recall_disabled:'历史查找已停用',check_status:'核验结论',pool_output:'草稿话术',nonempty:'回答非空',refused:'拒答状态',error:'终止原因'}[key] || key;
+  }
+
+  async function runConfigTest(session, body, onUpdate, existing) {
+    if (existing) session.runId=existing;
+    let row = existing ? await api('/admin/test-runs/' + encodeURIComponent(existing)) : await api('/admin/test-runs', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if (!configTestIsCurrent(session)) return null;
+    const id = row.id;
+    session.runId = id;
+    while (configTestIsCurrent(session)) {
+      if (row.id !== id || row.against_rev !== session.rev) throw new Error('测试修订不一致，请刷新配置');
+      if (row.stale) throw new Error('草稿已变化，请刷新后重新测试');
+      onUpdate(row);
+      if (!['queued','running'].includes(row.status)) { session.runId = null; return row; }
+      // Stop may be clicked before POST returns an ID. Honor it as soon as
+      // the accepted run is known rather than letting the full case continue.
+      if (session.stopping && session.cancelRunId!==id) {
+        session.cancelRunId=id;
+        await api('/admin/test-runs/' + encodeURIComponent(id) + '/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      }
+      await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+      if (!configTestIsCurrent(session)) return null;
+      row = await api('/admin/test-runs/' + encodeURIComponent(id));
+    }
+    return null;
+  }
+
+  function bindConfigTests(form, cfg) {
+    const session={form:form,rev:cfg.draft_rev,busy:false,runId:null,stopping:false,ready:false,plan:null,results:{},loading:null,check:null};
+    state.configTest=session;
+    const start=document.getElementById('cfgTestStart'), manual=document.getElementById('cfgManualStart');
+    const cancel=document.getElementById('cfgTestCancel'), hint=document.getElementById('cfgTestHint'), output=document.getElementById('cfgTestOutput');
+    const checks=document.getElementById('cfgTestChecks'), review=document.getElementById('cfgTestReview'), count=document.getElementById('cfgTestCount'), progress=document.getElementById('cfgTestProgress');
+    const planBox=document.getElementById('cfgTestPlan'), casesBox=document.getElementById('cfgTestCases');
+    if (review) review.onclick=function () { return document.getElementById('cfgPublish').onclick(); };
+    session.sync=function () {
+      const blocked=!cfg.draft || state.configDirty || !canConfigTest() || (cfg.compatibility && !cfg.compatibility.ok);
+      if (start) {start.disabled=blocked || session.busy || !!session.loading || !!(session.plan && session.plan.blocked);start.textContent=session.busy ? '测试中…' : session.resume ? '继续测试' : Object.keys(session.results).length ? '重新测试' : '开始测试';}
+      if (manual) manual.disabled=blocked || session.busy || !(hasPerm('知识问答') || hasPerm('知识源查看'));
+      if (review) {review.hidden=!session.ready || state.configDirty;review.disabled=blocked || session.busy;}
+      if (cancel) {cancel.hidden=!session.busy;cancel.disabled=session.stopping;}
+      if (hint) hint.textContent=state.configDirty ? '有未保存修改，请先保存草稿再测试。' : session.busy ? session.stopping ? '正在停止…' : '测试中…' : cfg.compatibility && !cfg.compatibility.ok ? '请先保留正文并补齐协议，再测试新修订。' : '仅测试已保存草稿 · 修订 ' + cfg.draft_rev;
+      if (state.configDirty) {
+        session.ready=false;if (review) review.hidden=true;
+        if (casesBox) casesBox.innerHTML=empty('修改保存后，请重新测试。');
+        if (checks) checks.textContent='有未保存修改，当前结果不能用于发布。';
+      }
+    };
+    session.paint=function (message) {
+      if (!configTestIsCurrent(session) || !session.plan) return;
+      const items=session.plan.cases || [], rows=items.map(function (c) {return session.results[c.id];});
+      const done=rows.filter(function (r) {return r && !['queued','running'].includes(r.status);}).length;
+      const passed=rows.filter(function (r) {return r && r.passed;}).length;
+      if (count) count.textContent='通过 ' + passed + ' / ' + items.length + ' · 已完成 ' + done + ' 项';
+      if (progress) {progress.max=items.length || 1;progress.value=done;}
+      if (casesBox) casesBox.innerHTML=items.map(function (c) {return configCaseResultHtml(c,session.results[c.id]);}).join('') || empty('尚未配置关键用例，当前不能发布。');
+      if (checks) checks.textContent=message || (session.plan.blocked || '完成全部固定测试后自动进行发布校验。');
+      session.sync();
+    };
+    session.load=function () {
+      if (!configTestIsCurrent(session) || !canConfigTest()) return Promise.resolve(null);
+      if (session.plan) return Promise.resolve(session.plan);
+      if (session.loading) return session.loading;
+      session.loading=(async function () {
+        const alreadyBusy=session.busy;let observing=false;
+        try {
+          const plan=await api('/config/test-plan?rev=' + session.rev);
+          if (!configTestIsCurrent(session)) return null;
+          if (plan.rev!==session.rev || !plan.plan_id || !Array.isArray(plan.cases)) throw new Error('测试方案修订不一致，请重新加载');
+          session.plan=plan;
+          plan.cases.forEach(function (c) {if (c.latest) session.results[c.id]=c.latest;});
+          session.resume=Object.keys(session.results).length>0 && plan.cases.some(function (c) {return !session.results[c.id] || ['queued','running'].includes(session.results[c.id].status);});
+          if (planBox) planBox.innerHTML='<div class="kb-config-change-tags">' + (plan.changes || []).map(function (c) {return badge(c.category + ' · ' + c.label,'muted');}).join('') + '</div><div class="kb-config-plan-groups">' + (plan.groups || []).map(function (g) {return '<div><strong>' + escapeHtml(g.title) + '</strong><span>' + g.case_ids.length + ' 项 · ' + escapeHtml(g.reason) + '</span></div>';}).join('') + '</div><p class="kb-muted">共 ' + plan.cases.length + ' 项，重复场景已合并。固定知识场景使用合成资料。</p>';
+          session.paint();
+          const pending=plan.cases.filter(function (c) {return session.results[c.id] && ['queued','running'].includes(session.results[c.id].status);});
+          if (pending.length) {
+            observing=true;session.busy=true;session.sync();
+            for (const item of pending) {
+              if (!configTestIsCurrent(session)) return null;
+              await runConfigTest(session,null,function (row) {
+                session.results[item.id]=row;session.paint('正在查看已启动的测试：' + item.title);
+              },session.results[item.id].id);
+            }
+          }
+          const allPassed=plan.cases.length && plan.cases.every(function (c) {return session.results[c.id] && session.results[c.id].passed;});
+          if (allPassed || pending.length) {
+            const check=await api('/config/release-check?rev=' + session.rev);
+            if (!configTestIsCurrent(session)) return null;
+            if (check.rev!==session.rev) throw new Error('发布校验修订不一致，请重新加载');
+            session.check=check;session.ready=check.ready && allPassed && !session.stopping;
+            const passed=plan.cases.filter(function (c) {return session.results[c.id] && session.results[c.id].passed;}).length;
+            session.paint(configTestSummary(passed,plan.cases.length,check));
+          }
+          return plan;
+        } catch (e) {if (configTestIsCurrent(session)) {if (planBox) planBox.innerHTML=listError(e);if (checks) checks.textContent='测试方案加载失败，请点击开始测试重试。';}return null;}
+        finally {session.loading=null;if (observing && !alreadyBusy) session.busy=false;if (session.plan) session.resume=Object.keys(session.results).length>0 && session.plan.cases.some(function (c) {return !session.results[c.id] || ['queued','running'].includes(session.results[c.id].status);});if (state.configTest===session && form.isConnected) session.sync();}
+      })();
+      session.sync();return session.loading;
+    };
+    session.sync();
+    if (!cfg.draft || !canConfigTest() || !start) return;
+    async function execute(action,kind) {
+      if (!configTestIsCurrent(session) || session.busy || (cfg.compatibility && !cfg.compatibility.ok)) return;
+      session.busy=true;session.stopping=false;session.ready=false;session.sync();
+      try {await action();}
+      catch (e) {if (configTestIsCurrent(session)) {setMsg(e.message,true);if (kind==='suite') {session.ready=false;session.paint('测试未完成：' + e.message);}else if (output) output.innerHTML=listError(e);}}
+      finally {session.busy=false;session.runId=null;if (session.plan) session.resume=Object.keys(session.results).length>0 && session.plan.cases.some(function (c) {return !session.results[c.id] || ['queued','running'].includes(session.results[c.id].status);});if (state.configTest===session && form.isConnected) session.sync();}
+    }
+    start.onclick=function () {
+      return execute(async function () {
+        const plan=await session.load();
+        if (!plan || !configTestIsCurrent(session)) return;
+        if (plan.blocked || !plan.cases.length) {session.paint(plan.blocked || '尚未配置关键用例，当前不能发布。');return;}
+        const previous=session.results, resume=session.resume;session.results=resume ? Object.assign({},previous) : {};
+        for (const item of plan.cases) {
+          if (!configTestIsCurrent(session) || session.stopping) break;
+          if (resume && previous[item.id] && previous[item.id].passed) continue;
+          session.paint('正在测试：' + item.title);
+          const pending=previous[item.id] && ['queued','running'].includes(previous[item.id].status) ? previous[item.id].id : null;
+          const row=await runConfigTest(session,{purpose:'config_suite',case_id:item.id,plan_id:plan.plan_id,rev:session.rev},function (r) {
+            session.results[item.id]=r;session.paint('正在测试：' + item.title);
+          },pending);
+          if (!row) return;
+        }
+        if (!configTestIsCurrent(session)) return;
+        const check=await api('/config/release-check?rev=' + session.rev);
+        if (!configTestIsCurrent(session)) return;
+        if (check.rev!==session.rev) throw new Error('发布校验修订不一致，请重新加载');
+        session.check=check;
+        const passed=plan.cases.filter(function (c) {return session.results[c.id] && session.results[c.id].passed;}).length;
+        session.ready=check.ready && passed===plan.cases.length && !session.stopping;
+        if (form.setDraftReadiness) form.setDraftReadiness(check);
+        session.paint((session.stopping ? '已停止。' : '') + configTestSummary(passed,plan.cases.length,check));
+      },'suite');
+    };
+    if (manual) manual.onclick=function () {
+      if (!(hasPerm('知识问答') || hasPerm('知识源查看'))) return;
+      const question=document.getElementById('cfgTestInput').value.trim();
+      if (!question) {setMsg('请输入试用问题',true);return;}
+      const ready=session.ready;
+      return execute(async function () {
+        await runConfigTest(session,{purpose:'config_preview',input:question,rev:session.rev},function (row) {
+          const answer=row.output || (['queued','running'].includes(row.status) ? '正在生成回答…' : '本次没有输出回答。');
+          const rendered=window.KBMarkdown ? window.KBMarkdown.parse(answer,{safeText:true}) : escapeHtml(answer);
+          output.innerHTML='<div class="kb-config-question">' + escapeHtml(question) + '</div><div class="kb-config-answer">' + rendered + '</div><p class="kb-muted">' + escapeHtml(row.error || '手动试用，不计入固定测试结果') + '</p>';
+        });
+        session.ready=ready;
+      },'manual');
+    };
+    if (cancel) cancel.onclick=async function () {
+      session.stopping=true;session.sync();
+      if (!session.runId) return;
+      try {session.cancelRunId=session.runId;await api('/admin/test-runs/' + encodeURIComponent(session.runId) + '/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});}
+      catch (e) {if (configTestIsCurrent(session)) {session.stopping=false;session.sync();setMsg(e.message,true);}}
+    };
+    if (state.configTab==='test') session.load();
+  }
+
   function configColumns(cfg) {
     const edit = cfg.editable || {};
     const visible = cfg.visible || {};
     const wr = cfg.draft || cfg.writable || {};
+    const published = cfg.published || {};
+    const oldPrompts = Object.fromEntries((cfg.published_prompts || []).map(function (slot) { return [slot.id,slot.text]; }));
+    function mark(key, next, before, category) {
+      return cfg.draft && !sameConfigValue(next,before) ? '<span class="kb-draft-mark" data-draft-field="' + escapeHtml(key) + '">' + category + ' · 草稿</span>' : '';
+    }
     const params = Object.keys(wr).filter(function (k) { return !isLongField(k) && k !== 'history_turns'; }).map(function (k) {
-      return '<label class="kb-field"><span>' + escapeHtml(fieldLabel(k)) + '</span><input type="number" step="' + (k === "temperature" ? "0.1" : "1") + '" name="' + k + '" value="' + escapeHtml(wr[k]) + '"' + (edit.config ? '' : ' readonly data-cfg-ro') + '></label>';
+      return '<label class="kb-field"><span>' + escapeHtml(fieldLabel(k)) + mark(k,wr[k],published[k],'参数') + '</span><input type="number" step="' + (k === "temperature" ? "0.1" : "1") + '" name="' + k + '" value="' + escapeHtml(wr[k]) + '"' + (edit.config ? '' : ' readonly data-cfg-ro') + '></label>';
     }).join("");
     const locked = edit.config ? '' : ' readonly data-cfg-ro';
     function budgetFields(prefix, values, labels) {
       return '<div class="kb-form-grid">' + Object.keys(labels).map(function (k) {
-        return '<label class="kb-field"><span>' + labels[k] + '</span><input type="number" min="1" name="' + prefix + k + '" value="' + escapeHtml(values[k] == null ? '' : values[k]) + '"' + locked + '></label>';
+        return '<label class="kb-field"><span>' + labels[k] + mark(prefix + k,values[k],(published[prefix === 'budget_' ? 'recall_budget' : 'test_budget'] || {})[k],'参数') + '</span><input type="number" min="1" name="' + prefix + k + '" value="' + escapeHtml(values[k] == null ? '' : values[k]) + '"' + locked + '></label>';
       }).join('') + '</div>';
     }
     const runtime = visible.config ? '<section class="kb-card kb-pad"><div class="kb-section-head"><h3>运行参数</h3>' + badge(edit.config ? '可编辑' : '只读', 'muted') + '</div><div class="kb-form-grid">' + params + '</div>' +
-      '<p class="kb-muted">当前上下文固定最多 10 个完整回合 / 5000 tokens；旧历史轮数配置已停用。</p><label class="kb-check"><input type="checkbox" name="history_recovery"' + (cfg.history_recovery === false ? '' : ' checked') + (edit.config ? '' : ' disabled') + '>允许恢复更早历史</label><p class="kb-muted">停用后保留当前上下文；空白循环预算不能启用追溯。</p>' +
-      budgetFields('budget_', cfg.recall_budget || {}, {calls:'追溯调用次数',steps:'追溯步骤上限',parallel:'最大并行数',tokens:'历史 token 上限'}) +
+      '<p class="kb-muted">当前上下文固定最多 10 个完整回合 / 5000 tokens；旧历史轮数配置已停用。</p><label class="kb-check"><input type="checkbox" name="history_recovery"' + (cfg.history_recovery === false ? '' : ' checked') + (edit.config ? '' : ' disabled') + '>允许查找更早的聊天记录' + mark('history_recovery',cfg.history_recovery,published.history_recovery,'参数') + '</label><p class="kb-muted">多步历史追溯：当前上下文不足时，继续搜索和读取本会话更早的记录，找到所需内容或达到上限后停止。停用后仍保留当前上下文。</p>' +
+      '<label class="kb-field"><span>历史追溯预算' + mark('recall_budget',cfg.recall_budget,published.recall_budget,'参数') + '</span><select name="recall_budget_mode"' + (edit.config ? '' : ' disabled') + '><option value="default"' + (cfg.recall_budget == null ? ' selected' : '') + '>使用系统默认有限预算</option><option value="custom"' + (cfg.recall_budget != null ? ' selected' : '') + '>自定义预算</option></select></label><p class="kb-muted">系统默认预算有明确上限，不代表无限。启用追溯并选择自定义时，以下四项必须填写完整。</p><div id="cfgRecallBudget">' +
+      budgetFields('budget_', cfg.recall_budget || {}, {calls:'搜索 / 读取调用次数上限',steps:'追溯决策步骤上限',parallel:'同时派发的最大调用数',tokens:'读取历史内容的 token 上限'}) + '</div>' +
       '<h4>隔离测试预算</h4>' + budgetFields('test_', cfg.test_budget || {}, {calls:'模型/工具调用上限',steps:'步骤上限',tokens:'估算 token 上限',timeout_seconds:'总截止（秒）'}) + '</section>' : '';
-    const pools = visible.config ? '<section class="kb-card kb-pad"><div class="kb-section-head"><h3>固定话术</h3><span class="kb-muted">不调用模型</span></div><p class="kb-muted">每行一条，1| 启用，0| 停用。两个话术池独立使用。</p>' +
-      '<label class="kb-field"><span>确认话术池</span><textarea name="ack_pool"' + locked + '>' + escapeHtml(poolText(cfg.pools && cfg.pools.ack)) + '</textarea></label>' +
-      '<label class="kb-field"><span>范围话术池</span><textarea name="scope_pool"' + locked + '>' + escapeHtml(poolText(cfg.pools && cfg.pools.scope)) + '</textarea></label><div><button class="kb-btn" type="button" id="phrasePreviewBtn">预览将发出的原文</button></div><pre id="phrasePreview" class="kb-pre" hidden></pre></section>' : '';
-    const slots = visible.prompt ? '<section class="kb-card kb-pad"><div class="kb-section-head"><h3>Prompt 职责</h3><span class="kb-muted">展开编辑 · 保存不调用模型</span></div>' + (cfg.prompts || []).map(function (slot) {
-      return '<details class="kb-slot"><summary><span>' + escapeHtml(slot.title) + '</span>' + badge(slot.connected ? '已接入' : '未接入', slot.connected ? 'ok' : 'muted') + '</summary>' +
-        (slot.connected ? '<label class="kb-field"><span>正文 · ' + escapeHtml(slot.id) + '</span><textarea data-slot="' + escapeHtml(slot.id) + '"' + (edit.prompt ? '' : ' readonly') + '>' + escapeHtml(slot.text) + '</textarea></label>' : '<p class="kb-muted">完整 Generate 职责配置尚未接入。现有回答链路仍使用系统 Prompt，可在下方编辑。</p><label class="kb-field"><span>回答系统 Prompt · 现有链路</span><textarea name="system_prompt"' + (edit.prompt ? '' : ' readonly') + '>' + escapeHtml(wr.system_prompt) + '</textarea></label>') + '</details>';
-    }).join('') + '</section>' : '';
     const ro = readonlyRows(cfg.readonly || {}).map(function (r) { return '<div class="kb-kv"><b>' + escapeHtml(r[0]) + '</b><span>' + escapeHtml(r[1]) + '</span></div>'; }).join('');
     const rules = (cfg.fixed_rules || []).map(function (r) { return '<div class="kb-kv"><b>' + escapeHtml(r.title) + '</b><span>' + escapeHtml(r.value) + '</span></div>'; }).join('');
     const canSave = edit.config || edit.prompt;
     const canPublish = hasPerm('配置发布') && visible.config && visible.prompt;
-    const history = (cfg.history || []).slice().reverse().map(function (r) {
-      return '<div class="kb-version"><span class="kb-mono">' + escapeHtml(r.id) + '</span><p class="kb-muted">' + escapeHtml(r.reason || '未记录说明') + '</p>' +
-        (edit.config && edit.prompt ? '<button type="button" class="kb-btn" data-restore="' + escapeHtml(r.id) + '">准备回退草稿</button>' : '') + '</div>';
-    }).join('');
     const tabs = [];
     if (visible.config) tabs.push({id:'runtime',label:'运行参数'});
     if (visible.prompt || visible.config) tabs.push({id:'prompts',label:visible.prompt && visible.config ? 'Prompt 与话术' : visible.prompt ? 'Prompt' : '固定话术'});
-    tabs.push({id:'versions',label:'版本与发布'});
+    tabs.push({id:'test',label:'测试'},{id:'versions',label:'版本管理'});
+    if (canDebug()) tabs.push({id:'debug',label:'高级调试'});
     if (!tabs.some(function (t) { return t.id === state.configTab; })) state.configTab = tabs[0].id;
     return '<form id="cfgForm" class="kb-config-workspace" data-rev="' + cfg.draft_rev + '"><div class="kb-config-status"><div><span class="kb-eyebrow">CONFIGURATION</span><h3>' + (cfg.draft ? '草稿待发布' : '当前生效配置') + '</h3><p class="kb-muted">生效包 <span class="kb-mono">' + escapeHtml(cfg.package_id) + '</span> · 草稿修订 ' + cfg.draft_rev + '</p></div>' +
-      '<div class="kb-actions">' + (canSave ? '<button class="kb-btn primary" type="submit">保存草稿</button>' : '') + (canPublish ? '<button class="kb-btn" type="button" id="cfgPublish">审阅发布</button>' : '') +
-      (cfg.draft && edit.config && edit.prompt ? '<button class="kb-btn" type="button" id="cfgDiscard">丢弃草稿</button>' : '') + '</div></div>' +
-      pageTabs(tabs, state.configTab, 'config-tab') +
+      '<div class="kb-actions">' + (canSave ? '<button class="kb-btn primary" type="submit" id="cfgSave">保存草稿</button>' : '') + (canPublish ? '<button class="kb-btn" type="button" id="cfgPublish">审阅发布</button>' : '') +
+      (cfg.draft && edit.config && edit.prompt ? '<button class="kb-btn" type="button" id="cfgDiscard">取消草稿</button>' : '') + '</div></div>' +
+      configCompatibilityHtml(cfg) + pageTabs(tabs, state.configTab, 'config-tab') +
       (visible.config ? '<div data-config-panel="runtime" class="kb-config-layout">' + runtime + '<aside class="kb-config-aside"><section class="kb-card kb-pad"><h3>系统约束</h3><p class="kb-muted">固定规则与当前环境。</p>' + ro + rules + '<p class="kb-muted">' + escapeHtml(cfg.key_note) + '</p></section></aside></div>' : '') +
-      '<div data-config-panel="prompts" class="kb-config-editor">' + slots + pools + '</div>' +
-      '<div data-config-panel="versions" class="kb-config-editor"><section class="kb-card kb-pad"><h3>版本历史</h3><p class="kb-muted">历史包先恢复为草稿，通过测试后再发布为新版本。</p>' +
-      (history || empty('暂无历史发布。')) + '</section><div id="cfgReview" class="kb-review" hidden></div></div></form>';
+      '<div data-config-panel="prompts" class="kb-config-editor">' + configPromptEditorHtml(cfg) + '</div>' +
+      '<div data-config-panel="test" class="kb-config-editor">' + configTestHtml(cfg) + '</div>' +
+      '<div data-config-panel="versions" class="kb-config-editor"><section class="kb-card kb-version-workspace">' +
+      configVersionsHtml(cfg) + '</section></div></form>' + (canDebug() ? '<section id="cfgDebugPanel" hidden></section>' : '');
   }
 
   function poolText(items) {
@@ -1758,6 +2618,7 @@
   }
 
   function setConfigTab(tab) {
+    if (tab === 'debug' && !canDebug()) return;
     state.configTab = tab;
     const form = document.getElementById('cfgForm');
     if (!form) return;
@@ -1767,6 +2628,15 @@
       btn.classList.toggle('active', selected);
       btn.setAttribute('aria-pressed', String(selected));
     });
+    const debug = document.getElementById('cfgDebugPanel');
+    if (debug) debug.hidden = tab !== 'debug';
+    if (tab !== 'debug') { state.debugRead = null; state.debugComparison = null; state.debugLoadToken = null; }
+    else pageDebug();
+    const publish=document.getElementById('cfgPublish');
+    if (publish) publish.hidden=['versions','test','prompts','debug'].includes(tab);
+    const save=document.getElementById('cfgSave');if (save) save.hidden=['prompts','test','debug'].includes(tab);
+    if (tab==='versions' && form.ensureVersionSelection) form.ensureVersionSelection();
+    if (tab==='test' && state.configTest && state.configTest.form===form && state.configTest.load) state.configTest.load();
   }
 
   function bindConfig() {
@@ -1780,94 +2650,168 @@
       setMsg(message);
     }
     setConfigTab(state.configTab);
+    const budgetMode = form.querySelector('[name=recall_budget_mode]');
+    function showRecallBudget() {
+      const fields = document.getElementById('cfgRecallBudget');
+      if (!fields || !budgetMode) return;
+      fields.hidden = budgetMode.value === 'default';
+      fields.querySelectorAll('input').forEach(function (node) { node.disabled = fields.hidden || !state.configView.editable.config; });
+    }
+    if (budgetMode) budgetMode.onchange = showRecallBudget;
+    showRecallBudget();
     form.querySelectorAll('[data-config-tab]').forEach(function (btn) { btn.onclick = function () { setConfigTab(btn.dataset.configTab); }; });
     form.addEventListener('invalid', function (event) {
       const panel = event.target.closest('[data-config-panel]');
       if (panel) setConfigTab(panel.dataset.configPanel);
     }, true);
-    form.addEventListener('input', function (event) { if (event.target.name !== 'publish_reason') state.configDirty = true; });
-    const preview = document.getElementById('phrasePreviewBtn');
-    if (preview) preview.onclick = function () {
-      const items = parsePool(form.querySelector('[name=ack_pool]').value).filter(function (x) { return x.enabled && x.text.trim(); });
-      const out = document.getElementById('phrasePreview'); out.hidden = false;
-      out.textContent = items.length ? items[0].text : '确认话术池没有可发出的原文';
+    bindConfigTests(form, state.configView);
+    bindConfigVersions(form, state.configView);
+    bindConfigPromptEditor(form);
+    form.markConfigDirty=function () {
+      state.configDirty=true;const status=document.getElementById('cfgEditorSaveState');if (status) status.textContent='有未保存修改';
+      if (state.configTest && state.configTest.form===form) state.configTest.sync();
     };
-    form.onsubmit = async function (ev) {
-      ev.preventDefault();
-      const body = {rev: Number(form.dataset.rev)};
-      const view = state.configView;
-      form.querySelectorAll('[name]').forEach(function (node) {
-        if (node.readOnly || node.disabled || node.name === 'publish_reason') return;
-        if (node.name.indexOf('budget_') === 0 || node.name.indexOf('test_') === 0) return;
-        if (node.name === 'ack_pool' || node.name === 'scope_pool') body[node.name] = parsePool(node.value);
-        else if (node.name === 'history_recovery') body[node.name] = node.checked;
-        else body[node.name] = node.type === 'number' ? Number(node.value) : node.value;
-      });
-      if (view.editable.config) {
-        ['budget_', 'test_'].forEach(function (prefix) {
-          const values = {};
-          form.querySelectorAll('[name^="' + prefix + '"]').forEach(function (n) { values[n.name.slice(prefix.length)] = n.value.trim() ? Number(n.value) : ''; });
-          body[prefix === 'budget_' ? 'recall_budget' : 'test_budget'] = values;
-        });
+    form.querySelectorAll('[data-config-edit]').forEach(function (btn) { btn.onclick=function () { setConfigTab('prompts'); }; });
+    form.addEventListener('input', function (event) {
+      if (event.target.name === 'publish_reason' || event.target.hasAttribute && event.target.hasAttribute('data-config-ui') || event.target.closest('[data-config-panel="test"]')) return;
+      form.markConfigDirty();
+    });
+    let saving=false;
+    form.saveConfig=async function (goTest) {
+      if (saving || form.reportValidity && !form.reportValidity()) return;
+      const cfg=state.configView, body=configDraftBody(form,cfg);
+      if (Object.keys(body).length===1) {
+        state.configDirty=false;if (state.configTest && state.configTest.form===form) state.configTest.sync();
+        if (goTest) setConfigTab('test');setMsg('没有新的修改，当前已保存内容保持不变');return;
       }
-      const prompts = {};
-      form.querySelectorAll('[data-slot]').forEach(function (n) { if (!n.readOnly) prompts[n.dataset.slot] = n.value; });
-      if (Object.keys(prompts).length) body.prompts = prompts;
-      const submit = form.querySelector('[type=submit]');
-      if (submit) submit.disabled = true;
+      saving=true;
+      const buttons=Array.from(form.querySelectorAll('[data-config-save],[data-config-save-test],[type=submit]'));
+      buttons.forEach(function (btn) { btn.disabled=true; });
       try {
-        await api('/config', {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-        await refreshAfterChange('已存成草稿，发布后才会生效');
-      } catch (e) { setMsg(e.message + '，未保存', true); }
-      if (submit) submit.disabled = false;
+        await api('/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        if (form.isConnected && state.area==='config' && state.configView===cfg) {
+          if (goTest) state.configTab='test';
+          await refreshAfterChange('已存成草稿，请测试当前修订后再发布');
+        }
+      } catch (e) { setMsg(e.message + '，未保存',true); }
+      finally { saving=false;buttons.forEach(function (btn) { btn.disabled=false; }); }
+    };
+    form.onsubmit=function (ev) { ev.preventDefault();return form.saveConfig(false); };
+    form.querySelectorAll('[data-config-save]').forEach(function (btn) { btn.onclick=function () { return form.saveConfig(false); }; });
+    form.querySelectorAll('[data-config-save-test]').forEach(function (btn) { btn.onclick=function () { return form.saveConfig(true); }; });
+    const prepare=document.getElementById('cfgPrepare');
+    if (prepare) prepare.onclick=async function () {
+      if (state.configDirty) { setMsg('有未保存修改，请先保存草稿再补齐协议',true);return; }
+      if (prepare.disabled) return;
+      prepare.disabled=true;
+      try {
+        const out=await api('/config/prepare-candidate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rev:Number(form.dataset.rev)})});
+        if (form.isConnected && state.area==='config') state.configTab='test';
+        await refreshAfterChange('原正文已保留，协议已补齐为草稿修订 ' + out.draft_rev + '，请重新运行发布必测');
+      } catch (e) { setMsg(e.message,true); }
+      prepare.disabled=false;
     };
     const pub = document.getElementById('cfgPublish');
-    if (pub) pub.onclick = function () {
+    if (pub) pub.onclick = async function () {
+      if (pub.disabled) return;
       if (state.configDirty) { setMsg('页面有未保存修改，请先保存草稿再审阅', true); return; }
       const cfg = state.configView;
       if (!cfg.draft) { setMsg('没有可发布的草稿', true); return; }
-      const published = Object.assign({},cfg.published || {},{prompts:Object.fromEntries((cfg.published_prompts || []).filter(function (s) { return s.connected; }).map(function (s) { return [s.id,s.text]; }))});
-      const proposed = Object.assign({}, cfg.draft, {pools:cfg.pools,prompts: Object.fromEntries((cfg.prompts || []).filter(function (s) { return s.connected; }).map(function (s) { return [s.id,s.text]; })),history_recovery:cfg.history_recovery,recall_budget:cfg.recall_budget,test_budget:cfg.test_budget});
-      const changes = Object.keys(proposed).filter(function (key) { return JSON.stringify(published[key]) !== JSON.stringify(proposed[key]); });
-      const panel = document.getElementById('cfgReview'); panel.hidden = false;
       setConfigTab('versions');
-      panel.innerHTML = '<section class="kb-card kb-pad"><h3>审阅草稿 · 修订 ' + cfg.draft_rev + '</h3><p class="kb-muted">只发布当前已审阅修订。他人保存新草稿后，本次提交会被拒绝。</p>' + changes.map(function (key) {
-        return '<details class="kb-slot"><summary>' + escapeHtml(fieldLabel(key)) + '</summary><div class="kb-diff"><div><h4>当前生效</h4><pre class="kb-pre">' + escapeHtml(JSON.stringify(published[key],null,2)) + '</pre></div><div><h4>待发布</h4><pre class="kb-pre">' + escapeHtml(JSON.stringify(proposed[key],null,2)) + '</pre></div></div></details>';
-      }).join('') + '<p class="kb-warn">发布前必须完成此修订的关键用例；非关键未覆盖项会返回风险提示。</p><label class="kb-field"><span>发布说明</span><textarea name="publish_reason" id="cfgReason" placeholder="说明修改原因与已验证范围" aria-required="true"></textarea></label><div class="kb-actions"><button type="button" class="kb-btn primary" id="cfgConfirmPublish">确认发布此修订</button><button type="button" class="kb-btn" id="cfgCancelPublish">取消</button></div><div id="cfgPubResult"></div></section>';
-      panel.scrollIntoView({behavior:'smooth',block:'start'});
-      document.getElementById('cfgCancelPublish').onclick = function () { panel.hidden = true; };
-      const opId = state.publishOperation && state.publishOperation.rev === cfg.draft_rev ? state.publishOperation.id : 'ui-' + crypto.randomUUID();
-      state.publishOperation = {id:opId,rev:cfg.draft_rev};
-      document.getElementById('cfgConfirmPublish').onclick = async function (ev) {
-        const reason = document.getElementById('cfgReason').value.trim();
-        if (!reason) { setMsg('请填写发布说明', true); return; }
-        ev.target.disabled = true;
+      if (form.openDraftVersion) form.openDraftVersion();
+      if (cfg.compatibility && !cfg.compatibility.ok) {
+        if (form.setDraftReadiness) form.setDraftReadiness({ready:false,message:'草稿需要先保留正文并补齐协议，再测试新修订'});
+        setMsg('草稿需要先补齐协议，再测试并发布',true);return;
+      }
+      let readiness;
+      pub.disabled=true;
+      try { readiness=await api('/config/release-check?rev=' + cfg.draft_rev); }
+      catch (e) { if (form.isConnected) { setMsg(e.message,true);if (form.setDraftReadiness) form.setDraftReadiness({ready:false,message:e.message}); }return; }
+      finally { pub.disabled=false; }
+      if (!form.isConnected || state.area!=='config' || state.configView!==cfg || state.configDirty) return;
+      if (readiness.rev!==cfg.draft_rev) { setMsg('发布校验修订不一致，请刷新后重试',true);return; }
+      if (form.setDraftReadiness) form.setDraftReadiness(readiness);
+      if (!readiness.ready) {
+        document.getElementById('cfgTestChecks').textContent='暂不能发布：' + readiness.message;
+        setMsg('暂不能发布：' + readiness.message,true);return;
+      }
+      let changes;
+      try { changes=configReviewChanges(cfg); } catch (e) { setMsg(e.message,true);return; }
+      const saved=state.publishReview && state.publishReview.rev===cfg.draft_rev ? state.publishReview : {rev:cfg.draft_rev,reason:''};
+      state.publishReview=saved;
+      const dialog=openDrawer('发布草稿 · 修订 ' + cfg.draft_rev,
+        '<dl class="kb-publish-summary"><div><dt>修改内容</dt><dd>' + escapeHtml(configChangeSummary(changes)) + '</dd></div><div><dt>测试状态</dt><dd>' + badge('发布校验通过','ok') + '</dd></div></dl>' +
+        ((readiness.warnings || []).length ? '<p class="kb-warn">' + escapeHtml(readiness.warnings.join('；')) + '</p>' : '') +
+        '<label class="kb-field"><span>发布说明（必填）</span><textarea name="publish_reason" id="cfgReason" placeholder="说明本次修改的目的与验证范围" required>' + escapeHtml(saved.reason) + '</textarea></label>' +
+        '<p class="kb-muted">确认后，此草稿将成为当前生效版本。</p><div id="cfgPubResult" class="kb-err" role="alert"></div>' +
+        '<div class="kb-actions kb-publish-actions"><button type="button" class="kb-btn" id="cfgCancelPublish">取消</button><button type="button" class="kb-btn primary" id="cfgConfirmPublish">确认发布</button></div>');
+      dialog.classList.add('kb-publish-dialog');
+      const reasonInput=dialog.querySelector('#cfgReason'), confirm=dialog.querySelector('#cfgConfirmPublish');
+      const cancel=dialog.querySelector('#cfgCancelPublish'), close=dialog.querySelector('#kbDrawerClose'), resultBox=dialog.querySelector('#cfgPubResult');
+      let busy=false;
+      reasonInput.oninput=function () { saved.reason=reasonInput.value;resultBox.textContent=''; };
+      reasonInput.focus();
+      cancel.onclick=function () { saved.reason=reasonInput.value;dialog.close(); };
+      dialog.addEventListener('cancel',function (event) { if (busy) event.preventDefault(); });
+      dialog.addEventListener('close',function () { saved.reason=reasonInput.value; });
+      const opId=state.publishOperation && state.publishOperation.rev===cfg.draft_rev ? state.publishOperation.id : 'ui-' + crypto.randomUUID();
+      state.publishOperation={id:opId,rev:cfg.draft_rev};
+      confirm.onclick=async function () {
+        if (busy) return;
+        const reason=reasonInput.value.trim();saved.reason=reasonInput.value;
+        if (!reason) { resultBox.textContent='请填写发布说明';reasonInput.focus();return; }
+        if (state.configDirty || state.configView!==cfg || !form.isConnected || state.area!=='config') { resultBox.textContent='配置已变化，请关闭后重新审阅';return; }
+        function pending(value) { busy=value;confirm.disabled=value;cancel.disabled=value;close.disabled=value;reasonInput.disabled=value;confirm.textContent=value ? '发布中…' : '确认发布'; }
+        async function complete(message) {
+          if (state.publishOperation && state.publishOperation.id===opId) state.publishOperation=null;
+          state.publishReview=null;dialog.close();state.configTab='versions';await refreshAfterChange(message);
+        }
+        pending(true);resultBox.textContent='';
         try {
-          const result = await api('/config/publish', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rev:cfg.draft_rev,op_id:opId,reason:reason})});
-          if (state.publishOperation && state.publishOperation.id === opId) state.publishOperation = null;
-          await refreshAfterChange('已发布，新接受的提问使用这一版。' + (result.warnings || []).join('；'));
+          const result=await api('/config/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rev:cfg.draft_rev,op_id:opId,reason:reason})});
+          await complete('已发布，新接受的提问使用这一版。' + (result.warnings || []).join('；'));
         } catch (e) {
-          try { const done = await api('/config/ops/' + encodeURIComponent(opId)); if (done.status === 'done' && done.operation === 'publish' && done.source_rev === cfg.draft_rev) { if (state.publishOperation && state.publishOperation.id === opId) state.publishOperation = null; await refreshAfterChange('已核实发布成功：' + done.package_id); return; } } catch (_) { /* 未确认的操作保留同一编号供重试 */ }
-          setMsg(e.message + ' · 操作号 ' + opId, true); ev.target.disabled = false;
+          try {
+            const done=await api('/config/ops/' + encodeURIComponent(opId));
+            if (done.status==='done' && done.operation==='publish' && done.source_rev===cfg.draft_rev) { await complete('已核实发布成功：' + done.package_id);return; }
+          } catch (_) { /* 保留同一操作编号，避免未确认结果重复发布。 */ }
+          resultBox.textContent=e.message + ' · 操作号 ' + opId;pending(false);
         }
       };
     };
     const discard = document.getElementById('cfgDiscard');
     if (discard) discard.onclick = async function () {
-      try { await api('/config/discard', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rev:Number(form.dataset.rev)})}); await refreshAfterChange('草稿已丢弃，生效包未变更'); } catch (e) { setMsg(e.message,true); }
+      try { await api('/config/discard', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rev:Number(form.dataset.rev)})}); await refreshAfterChange('草稿已取消，已恢复当前生效内容'); } catch (e) { setMsg(e.message,true); }
     };
-    form.querySelectorAll('[data-restore]').forEach(function (btn) { btn.onclick = async function () {
+    form.restoreVersion=async function (btn) {
       if (state.configDirty) { setMsg('请先保存或丢弃页面修改',true); return; }
-      try { await api('/config/restore-draft', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({package_id:btn.dataset.restore,rev:Number(form.dataset.rev)})}); await refreshAfterChange('历史整包已准备为草稿，请测试并审阅后发布'); } catch (e) { setMsg(e.message,true); }
-    }; });
+      if (state.configView.draft && !window.confirm('当前已有草稿。恢复此历史版本将替换当前草稿，是否继续？')) return;
+      btn.disabled=true;
+      try { await api('/config/restore-draft', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({package_id:btn.dataset.restore,rev:Number(form.dataset.rev)})}); await refreshAfterChange('历史整包已准备为草稿，请测试并审阅后发布'); } catch (e) { setMsg(e.message,true);btn.disabled=false; }
+    };
+    form.querySelectorAll('[data-restore]').forEach(function (btn) { btn.onclick=function () { return form.restoreVersion(btn); }; });
   }
 
   /* ---------- 调试（A11）：隔离测试，不写生产消息 ---------- */
   async function pageDebug() {
-    els.main.innerHTML = pageHead('调试', '选择精确修订与合法输入，运行单职责或同版编排。结果只进入独立测试域。') + '<div id="dbgBody">' + listState('loading') + '</div>';
-    let cfg, cases;
-    try { [cfg,cases] = await Promise.all([api('/config'),api('/admin/test-cases')]); } catch (e) { document.getElementById('dbgBody').innerHTML = listError(e); return; }
-    if (state.area !== 'debug') return;
+    if (!isDebugWorkspace()) return;
+    const pane = document.getElementById('cfgDebugPanel'), cfg = state.configView;
+    if (!pane || !cfg) return;
+    if (pane.debugConfig === cfg && pane.debugSource === state.debugSource && pane.debugReady) {
+      pane.querySelector('#dbgUnsaved').hidden = !state.configDirty;
+      if (state.debugRunId) await showTestRun(state.debugRunId);
+      return;
+    }
+    const token = {}; state.debugLoadToken = token;
+    pane.innerHTML = '<div class="kb-debug-intro"><div><h3>高级调试</h3><p class="kb-muted">定位具体处理步骤，或维护测试用例。日常草稿验收请使用配置「测试」。</p>' +
+      '<p id="dbgUnsaved" class="kb-warn"' + (state.configDirty ? '' : ' hidden') + '>当前有未保存修改；调试仅使用已保存修订，不包含未保存输入。</p>' +
+      '</div><button type="button" class="kb-btn" id="dbgBackTest">返回配置测试</button></div><div id="dbgBody">' + listState('loading') + '</div>';
+    pane.querySelector('#dbgBackTest').onclick = function () { setConfigTab('test'); };
+    let cases;
+    try { cases = await api('/admin/test-cases'); }
+    catch (e) { if (pane.isConnected && isDebugWorkspace() && state.debugLoadToken === token) pane.querySelector('#dbgBody').innerHTML = listError(e); return; }
+    if (!pane.isConnected || !isDebugWorkspace() || state.configView !== cfg || state.debugLoadToken !== token) return;
+    pane.debugConfig = cfg; pane.debugSource = state.debugSource; pane.debugReady = true;
     const slots = (cfg.prompts || []).filter(function (s) { return s.connected; });
     document.getElementById('dbgBody').innerHTML = '<div class="kb-debug-layout"><section class="kb-card kb-pad"><div class="kb-section-head"><h3>测试输入</h3>' + badge('修订 ' + cfg.draft_rev,'muted') + '</div><form id="dbgForm" class="kb-pad" style="padding:0">' +
       '<div class="kb-form-grid"><label class="kb-field"><span>执行模式</span><select name="mode"><option value="slot">单职责测试</option><option value="chain">整链路测试</option></select></label><label class="kb-field"><span>职责槽位</span><select name="slot">' + slots.map(function (s) { return '<option value="' + s.id + '">' + escapeHtml(s.title) + '</option>'; }).join('') + '</select></label></div>' +
@@ -1875,7 +2819,7 @@
       '<details class="kb-slot"><summary>知识材料与调用方式</summary><div class="kb-pad"><label class="kb-field"><span>合成材料，每段之间空一行</span><textarea name="materials" placeholder="测试材料不进入正式知识库"></textarea></label>' + ((hasPerm('知识问答') || hasPerm('知识源查看')) ? '<label class="kb-check"><input type="checkbox" name="real_knowledge">读取真实受控知识（使用模型/工具额度）</label>' : '') + '<label class="kb-check"><input type="checkbox" name="simulate">标记为模拟依赖测试（不能作为发布通过证据）</label></div></details>' +
       (hasPerm('对话审计') ? '<details class="kb-slot"><summary>选取真实对话快照</summary><div class="kb-pad"><label class="kb-field"><span>会话编号</span><input name="conv_id" placeholder="仅带入勾选的消息"></label><button class="kb-btn" type="button" id="dbgLoadSource">读取并选择消息</button><div id="dbgMessages"></div></div></details>' : '') +
       '<p class="kb-muted">预算：最多 ' + (cfg.test_budget || {}).calls + ' 次调用，' + (cfg.test_budget || {}).timeout_seconds + ' 秒。打开和保存不调用模型，点击开始才执行。</p><button class="kb-btn primary" type="submit">开始测试</button></form></section><section class="kb-card kb-pad kb-debug-result"><div class="kb-section-head"><h3>执行结果</h3><span id="dbgStatus"></span></div><div id="dbgOut">' + empty('选择输入后开始测试。可从下方记录恢复查看。') + '</div></section></div>' +
-      (hasPerm('配置发布') ? '<details class="kb-slot kb-debug-record"><summary>建立发布必测用例</summary><form id="dbgCase" class="kb-pad"><div class="kb-form-grid"><label class="kb-field"><span>用例名称</span><input name="title" required></label><label class="kb-field"><span>预期 Route</span><select name="route"><option value="ack">ack · 确认</option><option value="knowledge_query">knowledge_query · 知识问答</option><option value="out_of_scope">out_of_scope · 越界</option><option value="unclear">unclear · 澄清</option><option value="smalltalk">smalltalk · 闲聊</option><option value="conversation_task">conversation_task · 对话任务</option></select></label></div><label class="kb-field"><span>固定输入</span><textarea name="input" required></textarea></label><div class="kb-form-grid"><label class="kb-field"><span>用例模式</span><select name="mode"><option value="slot">单职责</option><option value="chain">整链路</option></select></label><label class="kb-field"><span>职责 ID</span><input name="slot" value="router" placeholder="router / task_prep / rewriter…"></label></div><label class="kb-field"><span>必要断言 JSON（可选，覆盖预期 Route）</span><textarea name="assertions" placeholder="{&quot;schema_ok&quot;:true}"></textarea></label><label class="kb-check"><input name="critical" type="checkbox" checked>关键必测</label><button class="kb-btn" type="submit">保存用例</button><p class="kb-muted">预期由实际输出验证。已有用例不能通过同编号覆盖来降低门禁。</p></form></details>' : '') +
+      (hasPerm('配置发布') ? '<details class="kb-slot kb-debug-record"><summary>建立发布必测用例</summary><form id="dbgCase" class="kb-pad"><div class="kb-form-grid"><label class="kb-field"><span>用例名称</span><input name="title" required></label><label class="kb-field"><span>预期 Route</span><select name="route"><option value="ack">ack · 确认</option><option value="knowledge_query">knowledge_query · 知识问答</option><option value="out_of_scope">out_of_scope · 越界</option><option value="unclear">unclear · 澄清</option><option value="smalltalk">smalltalk · 闲聊</option><option value="conversation_task">conversation_task · 对话任务</option></select></label></div><label class="kb-field"><span>固定输入</span><textarea name="input" required></textarea></label><div class="kb-form-grid"><label class="kb-field"><span>用例模式</span><select name="mode"><option value="slot">单职责</option><option value="chain">整链路</option></select></label><label class="kb-field"><span>职责 ID</span><input name="slot" value="router" placeholder="router / task_prep / rewriter…"></label></div><label class="kb-field"><span>必要断言 JSON（可选，覆盖预期 Route）</span><textarea name="assertions" placeholder="{&quot;schema_ok&quot;:true}"></textarea></label><label class="kb-field"><span>用例知识材料，每段空一行</span><textarea name="materials" placeholder="随用例版本冻结；修改材料请建立新版本"></textarea></label><label class="kb-check"><input name="critical" type="checkbox" checked>关键必测</label><button class="kb-btn" type="submit">保存用例</button><p class="kb-muted">预期由实际输出验证。已有用例不能通过同编号覆盖来降低门禁。</p></form></details>' : '') +
       '<section class="kb-card kb-debug-record"><div class="kb-card-h">测试记录<div class="kb-actions"><button class="kb-btn" id="dbgCompare" type="button">对比所选两次</button><button class="kb-btn" id="dbgRefresh" type="button">刷新记录</button></div></div><div id="dbgRuns"></div><div id="dbgComparison" class="kb-pad" hidden></div></section>';
     const form = document.getElementById('dbgForm');
     const source = state.debugSource;
@@ -1886,7 +2830,7 @@
       document.getElementById('dbgClearSource').onclick=function () { state.debugSource=null; pageDebug(); };
     }
     form.elements.mode.onchange = function () { form.elements.slot.disabled = form.elements.mode.value === 'chain'; };
-    form.elements.case_id.onchange = function () { const item = (cases.items || []).find(function (c) { return c.id === form.elements.case_id.value; }); if (item) { form.elements.input.value=item.input; form.elements.mode.value=item.mode; form.elements.slot.value=item.slot; } form.elements.mode.onchange(); form.elements.input.readOnly=!!item; };
+    form.elements.case_id.onchange = function () { const item = (cases.items || []).find(function (c) { return c.id === form.elements.case_id.value; }); if (item) { form.elements.input.value=item.input; form.elements.mode.value=item.mode; form.elements.slot.value=item.slot; form.elements.materials.value=(item.materials || []).map(function (m) {return typeof m === 'string' ? m : m.content || '';}).join('\n\n'); } form.elements.mode.onchange(); form.elements.input.readOnly=!!item; form.elements.materials.readOnly=!!item; };
     const load = document.getElementById('dbgLoadSource');
     if (load && source) load.disabled=true;
     if (load) load.onclick = async function () {
@@ -1901,36 +2845,98 @@
     form.onsubmit = async function (ev) {
       ev.preventDefault(); const data = new FormData(form); const btn = form.querySelector('[type=submit]'); btn.disabled=true;
       try {
-        const row = await api('/admin/test-runs', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input:data.get('input'),mode:data.get('mode'),slot:data.get('slot') || 'router',case_id:data.get('case_id'),exec_id:source ? source.exec_id : '',conv_id:source ? source.conv_id : data.get('conv_id') || '',message_ids:Array.from(form.querySelectorAll('[data-message]:checked')).map(function (n) { return n.dataset.message; }),simulate_tool:!!data.get('simulate'),real_knowledge:!!data.get('real_knowledge'),materials:String(data.get('materials') || '').split(/\n\s*\n/).filter(Boolean).map(function (text) { return {content:text}; }),rev:cfg.draft_rev})});
+        const row = await api('/admin/test-runs', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input:data.get('input'),mode:data.get('mode'),slot:data.get('slot') || 'router',case_id:data.get('case_id'),exec_id:source ? source.exec_id : '',conv_id:source ? source.conv_id : data.get('conv_id') || '',message_ids:Array.from(form.querySelectorAll('[data-message]:checked')).map(function (n) { return n.dataset.message; }),simulate_tool:!!data.get('simulate'),real_knowledge:!!data.get('real_knowledge'),materials:data.get('case_id') ? undefined : String(data.get('materials') || '').split(/\n\s*\n/).filter(Boolean).map(function (text) { return {content:text}; }),rev:cfg.draft_rev})});
         state.debugRunId=row.id; await showTestRun(row.id); await debugRecords();
       } catch (e) { setMsg(e.message,true); } finally { btn.disabled=false; }
     };
     const caseForm=document.getElementById('dbgCase');
-    if (caseForm) caseForm.onsubmit=async function (ev) { ev.preventDefault(); const data=new FormData(caseForm); try { await api('/admin/test-cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:data.get('title'),input:data.get('input'),mode:data.get('mode'),slot:data.get('slot') || 'router',critical:!!data.get('critical'),assertions:data.get('assertions').trim() ? JSON.parse(data.get('assertions')) : {route:data.get('route')}})}); await pageDebug(); setMsg('用例已保存，请选择后运行'); } catch (e) { setMsg(e.message,true); } };
+    if (caseForm) caseForm.onsubmit=async function (ev) { ev.preventDefault(); const data=new FormData(caseForm); try { await api('/admin/test-cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:data.get('title'),input:data.get('input'),mode:data.get('mode'),slot:data.get('slot') || 'router',critical:!!data.get('critical'),materials:String(data.get('materials') || '').split(/\n\s*\n/).filter(Boolean).map(function (text) {return {content:text};}),assertions:data.get('assertions').trim() ? JSON.parse(data.get('assertions')) : {route:data.get('route')}})}); pane.debugReady=false; await pageDebug(); setMsg('用例已保存，请选择后运行'); } catch (e) { setMsg(e.message,true); } };
     document.getElementById('dbgRefresh').onclick=debugRecords;
     document.getElementById('dbgCompare').onclick=async function () {
       const ids=Array.from(document.querySelectorAll('[data-compare]:checked')).map(function (n) { return n.dataset.compare; });
       if (ids.length !== 2) { setMsg('请选择两条测试记录',true); return; }
-      try { const result=await api('/admin/test-runs/compare' + qs({a:ids[0],b:ids[1]})); const box=document.getElementById('dbgComparison'); box.hidden=false; box.innerHTML='<p>' + (result.same_input ? '相同输入' : '输入不同') + ' · ' + (result.same_source ? '相同来源快照' : '来源内容已变化') + ' · ' + (result.same_time_base ? '相同时间基准' : '时间基准不同') + '</p><div class="kb-diff"><div><h4>' + escapeHtml(result.left.id) + '</h4><pre class="kb-pre">' + escapeHtml(result.left.output || result.left.error) + '</pre></div><div><h4>' + escapeHtml(result.right.id) + '</h4><pre class="kb-pre">' + escapeHtml(result.right.output || result.right.error) + '</pre></div></div>'; } catch (e) { setMsg(e.message,true); }
+      await showTestComparison(ids,document.getElementById('dbgComparison'));
     };
     await debugRecords(); if (state.debugRunId) await showTestRun(state.debugRunId);
   }
 
-  async function showTestRun(id) {
-    if (state.area !== 'debug') return;
-    const out=document.getElementById('dbgOut'); if (!out) return;
+  function testRunHtml(row) {
+    const facts=row.execution_facts || {},usage=row.usage || {};
+    const assertions=Object.keys(row.assertion_results || {}).map(function (key) {
+      return kv(key,row.assertion_results[key] ? '达到预期' : '未达到预期');
+    }).join('');
+    const groups=((row.view || {}).groups || []).map(function (group) {
+      return '<details class="kb-slot"><summary>'+escapeHtml(group.title)+'</summary>'+(group.items || []).map(function (item) {
+        return kv(item.label,item.text);
+      }).join('')+'</details>';
+    }).join('');
+    return '<p class="kb-mono">'+escapeHtml(row.id)+' · 修订 '+escapeHtml(row.against_rev)+
+      (row.stale ? ' · 针对旧修订' : '')+'</p><div class="kb-form-grid"><div>'+kv('结构校验',row.schema_ok == null ? '未完成' : row.schema_ok ? '通过' : '未通过')+
+      kv('业务解决',facts.biz_result === 'partial' ? '部分回答' : row.biz_resolved == null ? '未判定' : row.biz_resolved ? '已回答' : '未回答')+'</div><div>'+
+      kv('发布断言',row.case_id ? row.passed ? '符合预期' : '未达到预期' : '未关联用例')+
+      kv('调用 / 耗时',usage.calls == null ? '执行中' : usage.calls+' 次 / '+(row.elapsed_ms == null ? '执行中' : row.elapsed_ms+' ms'))+
+      kv('预算估算',usage.estimated_tokens == null ? '未记录' : usage.estimated_tokens+' 估算 token；不加入实际量')+'</div></div>'+
+      '<pre class="kb-pre">'+escapeHtml(row.note || row.error || row.output || '测试已受理，服务端继续执行…')+'</pre>'+
+      '<p class="kb-muted">材料：'+escapeHtml(row.imported ? '获权选定副本' : '合成输入')+' · '+
+      escapeHtml(row.simulated ? '模拟依赖，不能满足真实关键测试' : row.knowledge_mode === 'real' ? '真实知识读取' : '明确隔离材料')+' · '+
+      escapeHtml((row.limitations || []).join('；'))+'</p>'+assertions+groups+
+      actualUsageHtml(Object.assign({},facts,{actual_usage:row.actual_usage}))+
+      '<details class="kb-slot"><summary>步骤与渲染输入</summary><pre class="kb-pre">'+escapeHtml(JSON.stringify({events:row.events,rendered:row.rendered},null,2))+'</pre></details>';
+  }
+
+  function testCompareHtml(result) {
+    return '<p>'+ (result.same_input ? '相同输入' : '输入不同')+' · '+(result.same_source ? '相同来源快照' : '来源内容已变化')+
+      ' · '+(result.same_time_base ? '相同时间基准' : '时间基准不同')+' · '+(result.same_materials ? '相同测试材料' : '测试材料不同')+
+      ' · '+(result.same_config ? '相同精确配置' : '精确配置不同')+'</p><div class="kb-diff">'+[result.left,result.right].map(function (row) {
+        return '<div><h4>'+escapeHtml(row.id)+'</h4><p>修订 '+escapeHtml(row.against_rev)+' · '+escapeHtml(row.config_hash)+'</p>'+
+          '<pre class="kb-pre">'+escapeHtml(row.output || row.error || '')+'</pre>'+kv('预算估算',(row.usage || {}).estimated_tokens == null ? '未记录' : row.usage.estimated_tokens+' 估算 token')+
+          actualUsageHtml(Object.assign({},row.execution_facts || {},{actual_usage:row.actual_usage}))+ '</div>';
+      }).join('')+'</div>';
+  }
+
+  async function showTestComparison(ids,box) {
+    const token={};state.debugComparison=token;
+    const current=function () {return state.debugComparison===token && isDebugWorkspace() && box && box.isConnected;};
+    if (!current()) return;
+    box.hidden=false;box.innerHTML=listState('loading','正在读取两次测试…');
     try {
-      const row=await api('/admin/test-runs/' + encodeURIComponent(id));
-      document.getElementById('dbgStatus').innerHTML=badge(row.status,row.status === 'done' ? 'ok' : row.status === 'failed' ? 'danger' : 'muted');
-      out.innerHTML='<p class="kb-mono">' + escapeHtml(row.id) + ' · 修订 ' + row.against_rev + (row.stale ? ' · 针对旧修订' : '') + '</p><div class="kb-form-grid"><div>' + kv('结构校验', row.schema_ok == null ? '未完成' : row.schema_ok ? '通过' : '未通过') + kv('业务解决', row.biz_resolved == null ? '未判定' : row.biz_resolved ? '已回答' : '未回答') + '</div><div>' + kv('发布断言',row.case_id ? row.passed ? '符合预期' : '未达到预期' : '未关联用例') + kv('调用 / 耗时',(row.usage || {}).calls == null ? '执行中' : row.usage.calls + ' 次 / ' + row.elapsed_ms + ' ms') + '</div></div><pre class="kb-pre">' + escapeHtml(row.note || row.error || row.output || '测试已受理，服务端继续执行…') + '</pre><p class="kb-muted">' + escapeHtml((row.limitations || []).join('；')) + '</p><details class="kb-slot"><summary>步骤、渲染输入与可用用量</summary><pre class="kb-pre">' + escapeHtml(JSON.stringify({events:row.events,rendered:row.rendered,usage:row.usage},null,2)) + '</pre></details>';
-      if (row.status === 'queued' || row.status === 'running') setTimeout(function () { if (state.area === 'debug' && state.debugRunId === id) showTestRun(id); },1500);
-    } catch (e) { out.innerHTML=listError(e); }
+      const result=await api('/admin/test-runs/compare'+qs({a:ids[0],b:ids[1]}));
+      if (!current()) return;
+      if (result.left.id!==ids[0] || result.right.id!==ids[1]) throw new Error('测试比较目标身份不一致');
+      box.innerHTML=testCompareHtml(result);
+    } catch (e) {if (current()) box.innerHTML=listError(e);}
+  }
+
+  async function showTestRun(id) {
+    if (!isDebugWorkspace() || state.debugRunId !== id) return;
+    const out=document.getElementById('dbgOut'); if (!out) return;
+    const token={};state.debugRead=token;
+    const current=function () {return state.debugRead === token && isDebugWorkspace() && state.debugRunId === id && out.isConnected;};
+    try {
+      const row=await api('/admin/test-runs/'+encodeURIComponent(id));
+      if (!current()) return;
+      if (row.id !== id) throw new Error('测试目标身份不一致');
+      document.getElementById('dbgStatus').innerHTML=badge(row.status,row.status === 'done' ? 'ok' : ['failed','cancelled','interrupted'].includes(row.status) ? 'danger' : 'muted');
+      out.innerHTML=testRunHtml(row);
+      if (row.status === 'queued' || row.status === 'running') {
+        out.insertAdjacentHTML('afterbegin','<button type="button" class="kb-btn" id="dbgCancel">取消本次测试</button>');
+        const cancel=document.getElementById('dbgCancel');cancel.onclick=async function () {
+          if (!current()) return;cancel.disabled=true;
+          try {await api('/admin/test-runs/'+encodeURIComponent(id)+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+            if (current()) await showTestRun(id);
+          } catch (e) {if (current()) {setMsg(e.message,true);cancel.disabled=false;}}
+        };
+        setTimeout(function () {if (current()) showTestRun(id);},1500);
+      }
+    } catch (e) {if (current()) out.innerHTML=listError(e);}
   }
 
   async function debugRecords(cursor) {
-    const box=document.getElementById('dbgRuns'); if (!box) return;
+    const box=document.getElementById('dbgRuns'); if (!box || !isDebugWorkspace()) return;
+    const token = {}; state.debugRecordsToken = token;
     try {
       const data=await api('/admin/test-runs' + qs({cursor:typeof cursor === 'string' ? cursor : ''}));
+      if (!box.isConnected || !isDebugWorkspace() || state.debugRecordsToken !== token) return;
       const html=(data.items || []).map(function (r) { return '<div class="kb-debug-run"><input type="checkbox" aria-label="选择对比" data-compare="' + escapeHtml(r.id) + '"><button type="button" class="kb-pick-btn" data-run="' + escapeHtml(r.id) + '"><strong>' + escapeHtml(r.slot) + ' · ' + escapeHtml(r.mode) + '</strong><p class="kb-mono">' + escapeHtml(r.id) + '</p></button>' + badge(r.status,r.status === 'done' ? 'ok' : 'muted') + '<span class="kb-muted">修订 ' + r.against_rev + '</span></div>'; }).join('');
       if (typeof cursor === 'string' && cursor) box.querySelector('[data-runs-more]').remove();
       else box.innerHTML='';
@@ -1938,7 +2944,7 @@
       if (data.has_more) box.insertAdjacentHTML('beforeend','<div class="kb-pad"><button class="kb-btn" data-runs-more="' + escapeHtml(data.next_cursor) + '">加载更多</button></div>');
       box.querySelectorAll('[data-run]').forEach(function (btn) { btn.onclick=function () { state.debugRunId=btn.dataset.run; showTestRun(btn.dataset.run); }; });
       const more=box.querySelector('[data-runs-more]'); if (more) more.onclick=function () { debugRecords(more.dataset.runsMore); };
-    } catch (e) { box.innerHTML=listError(e); }
+    } catch (e) { if (box.isConnected && isDebugWorkspace() && state.debugRecordsToken === token) box.innerHTML=listError(e); }
   }
 
   function reindexBar() {
@@ -1981,20 +2987,84 @@
     };
   }
 
-  async function paintSources(cursor) {
+  function sourceKey(row) { return row.path + '#' + row.chunk_id; }
+
+  function sourceDetailHtml(r) {
+    const consistent = r.index_consistent == null ? '索引状态未知' : r.index_consistent ? '索引一致' : '正文已变化';
+    const content = window.KBMarkdown ? window.KBMarkdown.parse(r.content || '', {safeText:true}) :
+      '<pre class="kb-pre">' + escapeHtml(r.content) + '</pre>';
+    return '<header class="kb-source-head"><span class="kb-muted">切片正文 · 只读</span><h3>' +
+      escapeHtml(r.heading && r.heading !== '缺失' ? r.heading : r.chunk_id) + '</h3><p class="kb-mono">' +
+      escapeHtml(r.chunk_id) + '</p><div class="kb-source-badges">' + badge(consistent, r.index_consistent == null ? 'muted' : r.index_consistent ? 'ok' : 'warn') +
+      badge(r.readable || '未知', r.readable === '正常' ? 'muted' : 'warn') + '</div><p class="kb-muted">' +
+      escapeHtml(r.integrity_note || '当前仅展示这段切片，不是整份文档。') + '</p></header>' +
+      '<article class="kb-source-content kb-config-answer">' + content + '</article><details class="kb-source-meta"><summary>来源与索引核对信息</summary>' +
+      kv('来源路径',escapeHtml(r.path)) + kv('功能',escapeHtml(r.feature_id || '未提供')) +
+      kv('当前正文 hash',escapeHtml(r.content_hash || '未知')) + kv('索引 hash',escapeHtml(r.indexed_hash || '未知 / 未索引')) +
+      kv('索引代次',escapeHtml(r.index_generation || '未知')) + '<p class="kb-muted">正文 hash 不表示业务版本或生效日期。</p></details>' +
+      '<details class="kb-source-meta"><summary>查看原始 Markdown</summary><pre class="kb-pre">' + escapeHtml(r.content) + '</pre></details>';
+  }
+
+  async function paintSources() {
     const box=document.getElementById('kbSources'); if (!box) return;
-    if (!cursor) box.innerHTML='<section class="kb-card"><div class="kb-card-h">知识来源<span class="kb-muted">受控来源 · 只读</span></div><div class="kb-table-wrap"><table class="kb-table"><thead><tr><th>来源 / 切片</th><th>功能</th><th>正文范围</th><th>正文 hash</th><th>状态</th></tr></thead><tbody id="kbSourceRows"></tbody></table></div><div id="kbSourceMore" class="kb-pad"></div><div id="kbSourceDetail" class="kb-pad" hidden></div></section>';
-    try {
-      const data=await api('/admin/knowledge-sources' + qs({cursor:cursor || ''}));
-      const rows=box.querySelector('#kbSourceRows');
-      rows.insertAdjacentHTML('beforeend',(data.items || []).map(function (r) { return '<tr><td><button type="button" class="kb-link" data-source="' + escapeHtml(r.chunk_id) + '" data-path="' + escapeHtml(r.path) + '">' + escapeHtml(r.chunk_id) + '</button><p class="kb-mono">' + escapeHtml(r.path) + '</p></td><td>' + escapeHtml(r.feature_id || '未提供') + '</td><td>' + escapeHtml(r.integrity) + '</td><td><span class="kb-mono" title="正文 hash，不表示业务版本">' + escapeHtml(r.content_hash || '未提供') + '</span></td><td>' + escapeHtml(r.readable) + '</td></tr>'; }).join(''));
-      box.querySelector('#kbSourceMore').innerHTML=data.has_more ? '<button type="button" class="kb-btn" id="kbSourceNext">加载更多来源</button>' : '<p class="kb-muted">' + escapeHtml(data.note || '已加载全部受控来源。') + '</p>';
-      const next=box.querySelector('#kbSourceNext'); if (next) next.onclick=function () { next.disabled=true; paintSources(data.next_cursor); };
-      rows.querySelectorAll('[data-source]').forEach(function (btn) { btn.onclick=async function () {
-        const detail=box.querySelector('#kbSourceDetail'); detail.hidden=false; detail.innerHTML=listState('loading');
-        try { const r=await api('/admin/knowledge-sources/detail' + qs({path:btn.dataset.path,chunk_id:btn.dataset.source})); detail.innerHTML='<h3>' + escapeHtml(r.heading || r.chunk_id) + '</h3>' + kv('来源',escapeHtml(r.path)) + kv('当前正文 hash',escapeHtml(r.content_hash)) + kv('索引 hash',escapeHtml(r.indexed_hash || '未知/未索引')) + kv('索引一致性',r.index_consistent == null ? '未知' : r.index_consistent ? '一致' : '已变化') + '<p class="kb-muted">' + escapeHtml(r.integrity_note) + '</p><pre class="kb-pre">' + escapeHtml(r.content) + '</pre>'; } catch (e) { detail.innerHTML=listError(e); }
+    const token={}; box.sourceLoadToken=token;
+    const current=function () { return box.isConnected && box.sourceLoadToken===token; };
+    let items=[], selected='', selectionToken=null;
+    box.innerHTML='<div class="kb-source-layout"><section class="kb-card kb-source-sidebar" aria-label="知识切片列表">' +
+      '<div class="kb-card-h"><span>知识切片</span><span id="kbSourceCount" class="kb-count"></span></div>' +
+      '<div class="kb-source-search"><input class="kb-input" id="kbSourceSearch" aria-label="筛选已加载切片" placeholder="筛选已加载切片：标题 / 编号 / 功能"></div>' +
+      '<div id="kbSourceRows" class="kb-source-rows"></div><div id="kbSourceMore" class="kb-source-more"></div></section>' +
+      '<section id="kbSourceDetail" class="kb-card kb-source-reader" aria-label="切片正文" aria-live="polite">' + empty('从左侧选择切片，查看对应正文。') + '</section></div>';
+    const rows=box.querySelector('#kbSourceRows'), more=box.querySelector('#kbSourceMore'), detail=box.querySelector('#kbSourceDetail');
+    const search=box.querySelector('#kbSourceSearch');
+    function paintRows() {
+      const q=search.value.trim().toLowerCase();
+      const filtered=items.filter(function (r) { return [r.heading,r.chunk_id,r.feature_id,r.path].join(' ').toLowerCase().includes(q); });
+      box.querySelector('#kbSourceCount').textContent='已加载 ' + items.length;
+      rows.innerHTML=filtered.map(function (r) {
+        return '<button type="button" class="kb-source-pick" data-source="' + escapeHtml(sourceKey(r)) + '" aria-pressed="' + (selected===sourceKey(r)) + '">' +
+          '<strong>' + escapeHtml(r.heading && r.heading !== '缺失' ? r.heading : r.chunk_id) + '</strong><span class="kb-mono">' +
+          escapeHtml(r.chunk_id) + '</span><small>' + escapeHtml(r.feature_id || '功能未提供') + ' · ' + escapeHtml(r.readable || '未知') + '</small></button>';
+      }).join('') || listState('empty',q ? '已加载切片中没有匹配项，可加载更多后再筛选。' : '暂无受控知识切片。');
+      rows.querySelectorAll('[data-source]').forEach(function (btn) { btn.onclick=function () {
+        const row=items.find(function (r) { return sourceKey(r)===btn.dataset.source; });
+        if (row) selectSource(row, true);
       }; });
-    } catch (e) { box.querySelector('#kbSourceMore').innerHTML=listError(e); }
+    }
+    async function selectSource(row, reveal) {
+      selected=sourceKey(row); const pick={}; selectionToken=pick;
+      paintRows(); detail.innerHTML=listState('loading','正在读取切片正文…'); detail.scrollTop=0;
+      if (reveal && window.innerWidth < 980) detail.scrollIntoView({block:'start',behavior:'smooth'});
+      try {
+        const r=await api('/admin/knowledge-sources/detail' + qs({path:row.path,chunk_id:row.chunk_id}));
+        if (!current() || selectionToken!==pick) return;
+        detail.innerHTML=sourceDetailHtml(r);
+      } catch (e) {
+        if (!current() || selectionToken!==pick) return;
+        detail.innerHTML=listError(e) + '<button type="button" class="kb-btn" id="kbSourceRetry">重新读取正文</button>';
+        detail.querySelector('#kbSourceRetry').onclick=function () { selectSource(row); };
+      }
+    }
+    async function loadPage(cursor) {
+      more.innerHTML=listState('loading');
+      try {
+        const data=await api('/admin/knowledge-sources' + qs({cursor:cursor || ''}));
+        if (!current()) return;
+        const known=new Set(items.map(sourceKey));
+        (data.items || []).forEach(function (r) { if (!known.has(sourceKey(r))) { items.push(r); known.add(sourceKey(r)); } });
+        paintRows();
+        more.innerHTML=data.has_more ? '<button type="button" class="kb-btn" id="kbSourceNext">加载更多切片</button>' : '<p class="kb-muted">全部受控切片已加载。</p>';
+        const next=more.querySelector('#kbSourceNext');
+        if (next) next.onclick=function () { loadPage(data.next_cursor); };
+        if (!selected && items.length) await selectSource(items[0]);
+      } catch (e) {
+        if (!current()) return;
+        more.innerHTML=listError(e) + '<button type="button" class="kb-btn" id="kbSourcesRetry">重新加载列表</button>';
+        more.querySelector('#kbSourcesRetry').onclick=function () { loadPage(cursor); };
+      }
+    }
+    search.oninput=paintRows;
+    await loadPage('');
   }
 
   async function paintIndexTasks(cursor) {
@@ -2063,7 +3133,7 @@
     create_role:'创建角色', change_role_perms:'修改角色权限', unlock:'登录解锁',
     config_update:'保存配置草稿', config_publish:'发布配置', config_rollback:'回退配置',
     tls_upload:'保存证书', tls_enable:'启用 HTTPS', tls_disable:'关闭 HTTPS',
-    purge_conversation:'实际删除会话', issue_create:'创建问题', issue_update:'更新问题', issue_note:'追加问题记录'
+    sensitive_read:'查看受控内容', test_start:'开始隔离测试', test_cancel:'取消隔离测试', purge_conversation:'实际删除会话', issue_create:'创建问题', issue_update:'更新问题', issue_note:'追加问题记录'
   };
 
   function openDrawer(title, content) {
@@ -2564,10 +3634,10 @@
   ];
 
   async function pageIssues() {
-    els.main.innerHTML=pageHead('问题','跟踪人工复查、处理与复测结论。发布不会自动关闭问题。');
+    els.main.innerHTML=pageHead('问题跟踪','记录人工复查、处理进展与复测结论。发布不会自动关闭问题。','<button type="button" class="kb-btn primary" id="kbIssueNewOpen">+ 新建问题</button>');
     const box=document.createElement('div'); box.className='kb-issue-workspace'; els.main.appendChild(box);
     const opts=ISSUE_CATS.map(function (c) { return '<option value="' + c[0] + '">' + escapeHtml(c[1]) + '</option>'; }).join('');
-    box.innerHTML='<section class="kb-card kb-pad"><h3>新建问题</h3><form id="kbIssueNew" class="kb-tools"><input class="kb-input" name="title" maxlength="80" placeholder="标题（人工摘要）" required><select class="kb-select" name="category">' + opts + '</select><button class="kb-btn primary" type="submit">新建</button></form></section><div class="kb-split kb-issue-split"><section class="kb-card kb-pane"><div class="kb-card-h">问题列表<select class="kb-select" id="kbIssueFilter"><option value="">全部状态</option><option value="open">未处理</option><option value="doing">处理中</option><option value="closed">已关闭</option></select></div><div class="kb-card-b" id="kbIssueRows"></div></section><section class="kb-card" id="kbIssueDetail">' + empty('选择问题，查看处理记录。') + '</section></div>';
+    box.innerHTML='<div class="kb-split kb-issue-split"><section class="kb-card kb-pane"><div class="kb-card-h"><span>问题列表</span><select class="kb-select" id="kbIssueFilter" aria-label="问题状态"><option value="">全部状态</option><option value="open">未处理</option><option value="doing">处理中</option><option value="closed">已关闭</option></select></div><div class="kb-card-b" id="kbIssueRows"></div></section><section class="kb-card" id="kbIssueDetail">' + empty('选择问题，查看处理记录。') + '</section></div>';
     const list=box.querySelector('#kbIssueRows'); let next='';
     async function load(cursor) {
       if (!cursor) list.innerHTML=listState('loading');
@@ -2582,56 +3652,105 @@
     }
     list.onclick=function (ev) { const btn=ev.target.closest('[data-issue]'); if (!btn) return; state.issueId=btn.dataset.issue; list.querySelectorAll('.kb-pick').forEach(function (n) { n.classList.remove('kb-pick'); }); btn.classList.add('kb-pick'); paintIssue(box.querySelector('#kbIssueDetail'),state.issueId); };
     box.querySelector('#kbIssueFilter').onchange=function () { load(); };
-    box.querySelector('#kbIssueNew').onsubmit=async function (ev) { ev.preventDefault(); const data=new FormData(ev.target); try { const row=await api('/admin/issues',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:data.get('title'),category:data.get('category')})}); state.issueId=row.id; await load(); paintIssue(box.querySelector('#kbIssueDetail'),row.id); ev.target.reset(); } catch (e) { setMsg(e.message,true); } };
+    document.getElementById('kbIssueNewOpen').onclick = function () {
+      const drawer = openDrawer('新建问题','<p class="kb-muted">记录需要人工跟踪的现象与分类，建立后继续补充处理记录。</p><form id="kbIssueNew" class="kb-issue-create"><label class="kb-field"><span>问题标题</span><input name="title" maxlength="80" placeholder="用一句话描述需要跟踪的问题" required></label><label class="kb-field"><span>分类</span><select name="category">' + opts + '</select></label><button class="kb-btn primary" type="submit">新建</button><p id="kbIssueNewError" class="kb-err" role="status"></p></form>');
+      const create = drawer.querySelector('#kbIssueNew');
+      create.onsubmit = async function (ev) {
+        ev.preventDefault(); const submit = create.querySelector('[type=submit]'); if (submit.disabled) return; submit.disabled = true;
+        const data = new FormData(create);
+        try {
+          const row = await api('/admin/issues',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:data.get('title'),category:data.get('category')})});
+          drawer.close();
+          if (!box.isConnected || state.area !== 'issues') return;
+          state.issueId = row.id; await load(); paintIssue(box.querySelector('#kbIssueDetail'),row.id);
+        } catch (e) { drawer.querySelector('#kbIssueNewError').textContent = e.message; submit.disabled = false; }
+      };
+    };
+
     await load(); if (state.issueId) paintIssue(box.querySelector('#kbIssueDetail'),state.issueId);
   }
 
-  async function paintIssue(box, id) {
-    if (!box) return;
+  async function paintIssue(box, id, selection) {
+    if (!box || !box.isConnected || state.area !== 'issues' || state.issueId !== id) return;
+    // Internal refreshes retain the selection so parallel accepted writes can finish.
+    // A new user selection invalidates them, even when it selects the same id again.
+    if (!selection) box.issueSelection = selection = {};
+    const isSelected = function () {
+      return box.isConnected && state.area === 'issues' && state.issueId === id && box.issueSelection === selection;
+    };
+    if (!isSelected()) return;
+    const request = box.issueRequest = (box.issueRequest || 0) + 1;
+    const isCurrent = function () {
+      return isSelected() && box.issueRequest === request;
+    };
+    box.innerHTML = listState('loading');
     let d;
     try {
       d = await api("/admin/issues/" + encodeURIComponent(id));
     } catch (e) {
+      if (!isCurrent()) return;
       box.innerHTML = '<p class="kb-err" style="padding:16px">' + escapeHtml(e.message) + "</p>";
       return;
     }
+    if (!isCurrent()) return;
     const notes = (d.notes || []).map(function (n) {
-      return "<p>" + escapeHtml(n.body) + ' <span class="kb-muted">' + escapeHtml(n.created_at || "") + "</span></p>";
+      return '<div class="kb-issue-note"><p>' + escapeHtml(n.body) + '</p><span class="kb-muted">' + escapeHtml(n.created_at || "") + "</span></div>";
     }).join("") || '<p class="kb-muted">还没有处理记录</p>';
     box.innerHTML = '<div class="kb-pad">' +
       "<h3>" + escapeHtml(d.title) + "</h3>" +
-      "<p>" + badge(d.status_label, d.status === "closed" ? "muted" : "ok") + " " +
-      (d.source_note ? badge(d.source_note, "warn") : "") + "</p>" +
+      '<div class="kb-actions">' + badge(d.status_label, d.status === "closed" ? "muted" : "ok") + " " +
+      (d.source_note ? badge(d.source_note, "warn") : "") + '</div><div class="kb-issue-facts">' +
       kv("分类", escapeHtml(d.category_label)) +
       kv("处理人", escapeHtml(d.assignee_username || d.assignee_id || "—")) +
       kv("来源", escapeHtml((d.source_type || "—") + (d.source_id ? " " + d.source_id : ""))) +
       kv("现象", escapeHtml(d.symptom || "—")) +
       (d.close_reason_label ? kv("关闭结论", escapeHtml(d.close_reason_label + "：" + (d.close_basis || ""))) : "") +
-      "<h4>处理记录</h4>" + notes +
-      '<form id="kbIssueNote"><input class="kb-input" name="text" maxlength="500" placeholder="追加记录"> ' +
-      '<button class="kb-btn" type="submit">追加</button></form>' +
-      '<form id="kbIssueClose"><select name="status">' +
+      '</div><section class="kb-issue-section"><h4>处理记录</h4><div class="kb-issue-notes">' + notes + '</div>' +
+      '<form id="kbIssueNote" class="kb-filter-row"><label class="kb-field"><span>追加记录</span><input name="text" maxlength="500" placeholder="补充处理进展"></label>' +
+      '<button class="kb-btn" type="submit">追加</button></form></section>' +
+      '<form id="kbIssueClose" class="kb-issue-section"><h4>更新状态</h4><div class="kb-form-grid"><label class="kb-field"><span>处理状态</span><select name="status">' +
       '<option value="doing">处理中</option><option value="open">未处理</option><option value="closed">已关闭</option></select> ' +
-      '<select name="close_reason"><option value="not_defect">复核非缺陷</option><option value="external">资料待补/外部处理</option>' +
+      '</label><label class="kb-field"><span>关闭结论（关闭时使用）</span><select name="close_reason"><option value="not_defect">复核非缺陷</option><option value="external">资料待补/外部处理</option>' +
       '<option value="unrepro">无法复现</option><option value="verified">已验证修复</option></select> ' +
-      '<input class="kb-input" name="basis" placeholder="依据或重开原因"> ' +
-      '<label><input type="checkbox" name="retested"> 已复测</label> ' +
-      '<button class="kb-btn" type="submit">保存状态</button></form></div>';
+      '</label></div><label class="kb-field"><span>处理依据 / 重开原因</span><input name="basis" placeholder="填写关闭依据或重新打开的原因"></label>' +
+      '<div class="kb-issue-save"><label class="kb-check"><input type="checkbox" name="retested">已复测</label>' +
+      '<button class="kb-btn primary" type="submit">保存状态</button></div></form></div>';
+    const closeForm = box.querySelector("#kbIssueClose");
+    closeForm.elements.status.value = d.status;
+    closeForm.elements.close_reason.value = d.close_reason || 'not_defect';
+    closeForm.elements.basis.value = d.close_basis || '';
+    if (d.status === 'closed') {
+      let closing = true, closeBasis = d.close_basis || '', reopenReason = '';
+      closeForm.elements.status.onchange = function () {
+        const nextClosing = closeForm.elements.status.value === 'closed';
+        if (closing === nextClosing) return;
+        if (closing) {
+          closeBasis = closeForm.elements.basis.value;
+          closeForm.elements.basis.value = reopenReason;
+        } else {
+          reopenReason = closeForm.elements.basis.value;
+          closeForm.elements.basis.value = closeBasis;
+        }
+        closing = nextClosing;
+      };
+    }
     box.querySelector("#kbIssueNote").onsubmit = async function (ev) {
       ev.preventDefault();
+      if (!isCurrent()) return;
       try {
         await api("/admin/issues/" + encodeURIComponent(id) + "/notes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: new FormData(ev.target).get("text") })
         });
-        paintIssue(box, id);
+        if (isSelected()) await paintIssue(box, id, selection);
       } catch (e) {
-        setMsg(e.message, true);
+        if (isSelected()) setMsg(e.message, true);
       }
     };
-    box.querySelector("#kbIssueClose").onsubmit = async function (ev) {
+    closeForm.onsubmit = async function (ev) {
       ev.preventDefault();
+      if (!isCurrent()) return;
       const fd = new FormData(ev.target);
       const status = fd.get("status");
       const payload = { status: status };
@@ -2648,9 +3767,9 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
-        paintIssue(box, id);
+        if (isSelected()) await paintIssue(box, id, selection);
       } catch (e) {
-        setMsg(e.message, true);
+        if (isSelected()) setMsg(e.message, true);
       }
     };
   }
@@ -2659,6 +3778,10 @@
     if (!state.configDirty && !state.roleDirty) return;
     e.preventDefault();
     e.returnValue = "";
+  });
+
+  window.addEventListener('resize',function () {
+    document.querySelectorAll('.kb-prompt-review').forEach(alignPromptDiff);
   });
 
   els.nav.addEventListener("click", function (ev) {
@@ -2684,10 +3807,15 @@
       state.me = await api("/auth/me");
     } catch (e) {
       if (e.status === 401) {
-        window.location.replace("/login/?next=" + encodeURIComponent("/kb-admin/"));
         return;
       }
-      els.main.innerHTML = '<p class="kb-err">没有权限</p>';
+      if (e.status === 403) {
+        els.main.innerHTML = '<p class="kb-err">没有权限</p>';
+        return;
+      }
+      els.main.innerHTML = '<p class="kb-err">登录状态暂时无法确认，请稍后重试。</p>' +
+        '<button class="kb-btn" id="adminAuthRetry" type="button">重试</button>';
+      document.getElementById("adminAuthRetry").addEventListener("click", boot);
       return;
     }
     if (!hasPerm("进管理模块")) {

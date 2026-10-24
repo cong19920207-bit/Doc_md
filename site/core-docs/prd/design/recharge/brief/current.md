@@ -35,7 +35,7 @@ source: site/core-docs/prd/design/recharge/PRD.md
 ## 总流程
 <!-- chunk:default section=flow id=recharge.flow-main -->
 
-从 Me-钱包选档位走系统支付；房间 / 私聊送礼或商城购买金币不足时出快捷充值（不展示还差金币）。成功则金币实时到账；落在首充窗口内且单次达 0.99 美元则发礼包。代理充值、链接支付不算首充。
+从 Me-钱包选档位走系统支付；房间 / 私聊送礼或商城购买金币不足时出快捷充值（不展示还差金币）。成功则金币实时到账；落在首充窗口内且单次达 0.99 美元则发礼包。代理充值不算首充；付款人链接支付不算首充。
 
 ```mermaid
 flowchart TD

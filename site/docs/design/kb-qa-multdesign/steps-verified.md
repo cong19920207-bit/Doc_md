@@ -8,6 +8,7 @@ stage_result: "PASS_WITH_RISKS"
 source_draft: "site/docs/design/kb-qa-multdesign/history/steps-draft.md"
 source_draft_sha256: "f80f6e50bf6a0e9fb9a4d3b0a7b3427888c9d528c924f6c83234583bc2883f04"
 audit: "site/docs/design/kb-qa-multdesign/history/step-audit.md"
+# prd / prd_sha256 为 2026-09-29 审查当时来源；现行后台需求路由见正文文首。
 prd:
   - "site/docs/design/kb-qa-multdesign/PRD-知识问答多轮对话编排-Phase1-v1.10.md"
   - "site/docs/design/kb-qa-multdesign/PRD-Hayyo知识问答工作台管理后台-v1.1-正式确认版.md"
@@ -20,7 +21,7 @@ note: "step-doc-review review-repair 后的验证版。草稿未覆盖。provisi
 
 # 知识问答多轮对话编排 Phase1 + 工作台管理后台 · STEP 验证版
 
-> **两份权威 PRD**：编排 [`PRD-知识问答多轮对话编排-Phase1-v1.10.md`](PRD-知识问答多轮对话编排-Phase1-v1.10.md)（下称 S01）；后台 [`PRD-Hayyo知识问答工作台管理后台-v1.1-正式确认版.md`](PRD-Hayyo知识问答工作台管理后台-v1.1-正式确认版.md)（下称 ADM）。  
+> **现行需求文档**：编排 [`PRD-知识问答多轮对话编排-Phase1-v1.10.md`](PRD-知识问答多轮对话编排-Phase1-v1.10.md)（下称 S01）；后台见[知识问答任务与依赖检查、实际用量追踪与管理后台](../kb-qa-task-check/PRD-知识问答任务与依赖检查-v1.md#adm-s0) §14（下称 ADM）。原后台 §N 已映射为合并 PRD §14.N，子节同理；来源摘要、STEP 正文及历史记录中的 ADM 章节号保留当时编号，文首 prd_sha256 仍标识审查当时来源。本期新增范围另见合并 PRD §1～13，不纳入原批次完成进度。\
 > **两条线**：编排线 STEP-Q01～Q21（S01）；后台线 STEP-A01～A19（ADM）。后台线依赖编排线产出的消息、执行、版本与状态事实。  
 > **当前实现状态（2026-10-03）**：用户要求按当前实现收尾，M1～M8 开发批次收口、正式契约已整合；仍有有效需求未完成，详见 [本次收尾](steps-verified.md#2026-10-03-开发收尾与正式契约整合)。下文 STEP 正文与各次记录保留当时口径，不据历史 DONE 推定全部 PRD 验收通过。\
 > **不默认读**：[`history/`](history/INDEX.md) 里的 v1.9、STEP 草稿和审查报告。本文件保留复审后的 STEP 正文；后续实施授权和冻结结果见各次用户决定及进度。

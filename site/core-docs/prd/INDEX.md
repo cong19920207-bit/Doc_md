@@ -9,7 +9,7 @@
 
 - 改某个功能：打开对应 **`PRD.md`**（现行唯一权威正文），并看 **「关联后台」**（有则再打开后台锚点）。同一条规则以后出现的版本为准；**当前权威收到 V1.4.0**。V1.5.0 非权威。
 - [`CONFIRMED.md`](CONFIRMED.md) 是 RQ 拍板账本，不是功能正文。清洗完成后日常不必先读完全表；若 PRD 与拍板冲突，先对账再改 PRD。
-- 记一条尚未写入 `PRD.md` 的产品缺口：打开 [`inbox/INDEX.md`](inbox/INDEX.md)。**不当合同**；`条目/` 不默认读。本仓库工程事项去 [`../../docs/inbox/INDEX.md`](../../docs/inbox/INDEX.md)。
+- 记一条尚未写入 `PRD.md` 的产品缺口：打开 [`inbox/INDEX.md`](inbox/INDEX.md)。**不当合同**；`条目/` 不默认读。本仓库工程事项去 [`../../docs/backlog/INDEX.md`](../../docs/backlog/INDEX.md)。
 - 改后台菜单 / 配置页：打开 [`design/admin/PRD.md`](design/admin/PRD.md)，用文首 **「关联客户端」** 反查 App 功能。读后台现行说明、日后切块：[`design/admin/brief/current.md`](design/admin/brief/current.md)（派生，锚点与 PRD 同名）。
 - 问某版本发了什么：[`VERSIONS.md`](VERSIONS.md)。
 - 对原文：各功能 `history/`（含叠稿回退 `history/PRD.stacked-2026-09-16.md`，不默认读）。

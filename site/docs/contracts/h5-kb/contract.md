@@ -4,7 +4,7 @@
 > 需求仍以 [`../../design/h5-kb/PRD-H5知识库-v1.md`](../../design/h5-kb/PRD-H5知识库-v1.md) 为准（本期 L1+L2；附录 L3 **不是**本契约，问答见 [`../kb-qa/contract.md`](../kb-qa/contract.md)）。  
 > 主题换皮见 [`../h5-theme/contract.md`](../h5-theme/contract.md)。本模块不新增鉴权。页面结构更新：2026-10-03，用户明确要求问答优先、统一图标并优化其余三页（对照本地运行页面）。
 
-> 2026-10-04 迁移契约同步：核心文档的物理位置、逻辑路径及受控发布规则见 §8；后端扫描保护见 [问答契约 §4](../kb-qa/contract.md#4-api-终态)，登录门与证书隔离见 [账号契约 §7](../kb-auth/contract.md#7-tls-与-compose)。生产未部署，验证范围见[迁移执行记录](../../design/core-docs-migration/execution/核心文档迁移开发执行记录.md)。
+> 2026-10-04 迁移契约同步：核心文档的物理位置、逻辑路径及受控发布规则见 §8；后端扫描保护见 [问答契约 §4](../kb-qa/contract.md#4-api-终态)，登录门与证书隔离见 [账号契约 §7](../kb-auth/contract.md#7-tls-与-compose)。原批次未部署说明及验证范围见[迁移执行记录](../../design/core-docs-migration/execution/核心文档迁移开发执行记录.md)。2026-10-14用户指定的当前本机hayyo-docs已完成本期冻结静态包发布，具体环境与结果见[任务检查进度](../../design/kb-qa-task-check/steps-verified.md#7-本期step进度)，不外推其他生产目标。
 
 ## 1. 怎么用
 
@@ -136,4 +136,5 @@
 - 在仓库根执行 `sh site/preview.sh`：先生成产物，再构建并等待 API，最后强制重建 Web 容器。生成失败时不继续刷新服务。
 - 仅文档/前端更新且 API 镜像已包含迁移代码时，可用 `sh site/preview.sh --no-build`。发布器整体替换目录后，单纯重启或沿用旧 Web 容器不能代替重新创建 bind mount。
 - 文档只改权威源，静态资源只改源码及逐文件清单；不通过手改 `release/www` 维护网站。数据与 TLS 命名卷沿用，目录挂载和角色边界见 [账号契约 §7](../kb-auth/contract.md#7-tls-与-compose)。
-- 本地静态验证、HTTP/角色矩阵与 Chrome 页面证据见[迁移执行记录](../../design/core-docs-migration/execution/核心文档迁移开发执行记录.md)。本地已切换不代表生产已修复；上线包与回退步骤仍属未执行的步骤 6。
+- 本地静态验证、HTTP/角色矩阵与 Chrome 页面历史证据见[迁移执行记录](../../design/core-docs-migration/execution/核心文档迁移开发执行记录.md)，其步骤6状态按原记录的时间和目标保留。2026-10-14本期按用户明确指定的当前本机生产目标执行：[已验收静态产物](../../design/kb-qa-task-check/execution/evidence/M5/REL-20261014-本机生产发布方案.md)用冻结清单和两文件差异包重建、1729文件逐项校验、先备份后整体切换并重建同镜像Web；两份brief与已有知识一致，其余1727文件不变。未从工作区重新构建或现场改业务正文，既有发布选择/路径安全/登录门/数据卷约束保持；未验收远端、标准端口或新证书。
+- 2026-10-23管理站契约修复沿用上述冻结产物方式：以当前已验收Web根为底，显式合入管理站三资源并生成完整暂存目录与报告，整体切换后重建同镜像Web。相对部署前仅admin.js及index.html变化，1727文件不变；1729文件SHA全部与报告一致，纠正此前定向替换遗漏报告同步的问题。范围、验证及回退证据见[管理模块执行记录](../../design/kb-auth/execution/账号体系与管理模块开发执行记录.md)的同日五项修复结算；未把其他未提交源文件纳入发布。

@@ -15,6 +15,14 @@ NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 THOUSANDS_RE = re.compile(r"(\d),(\d{3})\b")
 # 出处序号：[1]、块2、块[3]，不当作回答里发明的规则数字。
 CITATION_MARK_RE = re.compile(r"\[\d+\]|块\s*\[?\d+\]?")
+# 只删除行首列表前缀；小数点与行内数字保持。
+LIST_PREFIX_RE = re.compile(r"(?m)^([ \t]{0,3})(?:\d+[.)）](?=[ \t])|\d+、|（\d+）(?=[ \t]))[ \t]*")
+E_REFERENCE_IDS = r"E\d+(?:[ \t]*[,，、/;；][ \t]*E\d+)*"
+E_REFERENCE_RE = re.compile(
+    r"\[" + E_REFERENCE_IDS + r"\]|〔" + E_REFERENCE_IDS + r"〕"
+    r"|（" + E_REFERENCE_IDS + r"）|\(" + E_REFERENCE_IDS + r"\)"
+    r"|(?:出处|来源|依据|参见)[ \t]*[：:]?[ \t]*" + E_REFERENCE_IDS + r"(?![\w.-])"
+)
 NUMBER_LEAK_NOTE = "含块外数字，请打开出处核对原文，不要把问答当需求合同。"
 
 
@@ -46,9 +54,37 @@ def join_thousands(text: str) -> str:
         prev = nxt
 
 
-def strip_citation_markers(text: str) -> str:
-    """去掉回答里的出处序号，避免 [2] 触发数字门禁。"""
-    return CITATION_MARK_RE.sub(" ", text or "")
+def strip_citation_markers(
+    text: str, blocks: Iterable[dict] = (), *, task_ids: Iterable[str] = (), evidence_ids: Iterable[str] = (),
+) -> str:
+    """去掉出处与明确的结构编号；T/E 身份必须由本轮上下文提供。"""
+    cleaned = CITATION_MARK_RE.sub(" ", text or "")
+    cleaned = LIST_PREFIX_RE.sub(r"\1", cleaned)
+    for ident in set(task_ids):
+        if not isinstance(ident, str) or not re.fullmatch(r"T\d+", ident):
+            continue
+        # 实际任务 ID 仅在行首任务标签中排除；不吞掉任务正文的业务数字。
+        task_label = (
+            r"(?m)^([ \t]*(?:(?:[-+*]|#{1,6})[ \t]+)?(?:任务[ \t]*)?)"
+            r"(?P<mark>\*\*|__|`)?" + re.escape(ident) + r"(?(mark)(?P=mark))"
+            r"(?=[ \t]*(?:[：:]|(?:任务|查询|解释|对照|整理|核验|回看|重述)[ \t]*[：:]))"
+        )
+        cleaned = re.sub(task_label, r"\1", cleaned)
+    known_evidence = {ident for ident in evidence_ids
+                      if isinstance(ident, str) and re.fullmatch(r"E\d+", ident)}
+    if known_evidence:
+        # 只处理完整引用标记/出处列表，未知 E ID 和较长 ID 仍留下数字供门禁核对。
+        def strip_evidence_reference(match: re.Match) -> str:
+            return re.sub(r"E\d+", lambda token: " " if token.group() in known_evidence else token.group(),
+                          match.group())
+        cleaned = E_REFERENCE_RE.sub(strip_evidence_reference, cleaned)
+    # Only actual generation evidence can identify a legitimate chunk citation.
+    # Boundaries prevent a forged longer ID from hiding its numerical suffix.
+    identities = {str(b.get('chunk_id') or '') for b in blocks
+                  if b.get('chunk_id') and any(c.isalpha() for c in str(b['chunk_id']))}
+    for ident in sorted(identities, key=len, reverse=True):
+        cleaned = re.sub(r'(?<![\w.-])' + re.escape(ident) + r'(?![\w.-])', ' ', cleaned)
+    return cleaned
 
 
 def extract_numbers(text: str) -> set[str]:

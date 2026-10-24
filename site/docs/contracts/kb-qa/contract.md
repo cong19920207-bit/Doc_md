@@ -4,9 +4,9 @@
 > 检索基线见 [`知识问答 v3`](../../design/kb-qa/PRD-知识问答-v3.md)；多轮编排增量见 [`Phase1 v1.10`](../../design/kb-qa-multdesign/PRD-知识问答多轮对话编排-Phase1-v1.10.md)。本文件记录当前实现，不把尚未落地的 PRD 条款写成已完成。\
 > 登录、会话隔离、运维入口见 [`../kb-auth/contract.md`](../kb-auth/contract.md)。赞踩 / 刷新 / 空状态 chips / 对话区样式见 [`../kb-qa-feedback/contract.md`](../kb-qa-feedback/contract.md)。  
 > 旧 kb-qa M1～M4 与多轮编排 M1～M8 草案保留为阶段快照；已经被后续实现替代的过渡条款不再是当前契约。整合映射和验证见 [`多轮编排进度`](../../design/kb-qa-multdesign/steps-verified.md#2026-10-03-开发收尾与正式契约整合)。\
-> 契约总入口：[`../INDEX.md`](../INDEX.md)。更新：2026-10-15。会话锁增量见 §6/§9.3；已整合多轮编排、回答过程、工作台调整与文档迁移后的扫描边界；验证范围与剩余项以进度记录为准。
+> 契约总入口：[`../INDEX.md`](../INDEX.md)。更新：2026-10-15。会话锁增量见 §6/§9.3；此前已整合任务/历史依赖、最终有效输入、实际请求用量与受理身份；各增量来源、工程验证及接受的模型偏差见[任务检查进度 §7](../../design/kb-qa-task-check/steps-verified.md#7-本期step进度)。本契约记录实现能力，不承诺模型每次遵循协议或业务答案全部正确。
 
-> 核心文档路径映射与静态发布的共同约定见 [H5 契约 §8](../h5-kb/contract.md#8-核心文档与受控发布)；本契约负责扫描、知识块与旧引用兼容。生产未部署，验证范围见[迁移执行记录](../../design/core-docs-migration/execution/核心文档迁移开发执行记录.md)。
+> 核心文档路径映射与静态发布的共同约定见 [H5 契约 §8](../h5-kb/contract.md#8-核心文档与受控发布)；本契约负责扫描、知识块与旧引用兼容。用户指定的当前本机hayyo-docs已于2026-10-14发布本期冻结版本，实际范围见[发布方案及结果](../../design/kb-qa-task-check/execution/evidence/M5/REL-20261014-本机生产发布方案.md)；原迁移证据仍按[迁移执行记录](../../design/core-docs-migration/execution/核心文档迁移开发执行记录.md)的时间和环境解释。
 
 ## 1. 怎么用
 
@@ -37,10 +37,11 @@
 | embedding | `text-embedding-v4`，1024 维，上限 8192 token；超长不入库、不二次切、不截断，进失败清单 |
 | 重排 / 生成 | `qwen3.7-text-rerank` / `deepseek-flash`；thinking=关闭 |
 | 默认配置 | K=64，n=8，temperature=0.2；L1 固定最多 10 个完整回合 / 5000 tokens；配置包落盘 `DATA_DIR/kb-config.json` |
+| 本次冻结生效配置 | K=64，n=16；Generate 使用生效包的 `system_prompt`，其余职责按受理包解析实际正文。当前本地包与生产发布状态以任务检查进度为准 |
 | 日志表 | `hayyo_kb.qa_rounds`（每次执行一行；用户隐藏保留，超管实际删除按 kb-auth §10 清理） |
 | Key | `DASHSCOPE_API_KEY`、`DEEPSEEK_API_KEY` 仅服务端；健康检查只回「已配置 / 未配置」 |
 
-compose（本地配置，生产未部署本次变更）：`127.0.0.1` 发布；`HAYYO_WEB_PORT` 默认 18765→80，`HAYYO_TLS_PORT` 默认 18769→443，`HAYYO_MYSQL_HOST_PORT` 默认 18766→3306，`HAYYO_QDRANT_HOST_PORT` 默认 18767→6333。`kb-api` 不发布。禁止 `0.0.0.0`、禁止把宿主机 3306 映出来。TLS 细则见 kb-auth。
+compose（本期指定生产目标为当前本机hayyo-docs，2026-10-14已发布）：`127.0.0.1` 发布；`HAYYO_WEB_PORT` 默认 18765→80，`HAYYO_TLS_PORT` 默认 18769→443，`HAYYO_MYSQL_HOST_PORT` 默认 18766→3306，`HAYYO_QDRANT_HOST_PORT` 默认 18767→6333。`kb-api` 不发布。禁止 `0.0.0.0`、禁止把宿主机 3306 映出来。TLS 细则见 kb-auth。
 
 代码锚点：`site/kb-api/app/{main,pipeline,indexer,chunking,store,logs,config_store,settings,msg_store,conv_store,l1,migrate,router,tasks,branches,evidence,memory_index,memory_tool,recall,conv_task,answer_process}.py`，`site/feature-interaction/qa.js`。
 
@@ -134,7 +135,7 @@ User 写失败不启动模型。Assistant 保存与 Runtime 保存分别表达�
 
 公开块身份（`public_c_gen` / `block_identity` 去掉 `content`）：`path, chunk_id, anchor, feature_id, collection, heading, excerpt, content_hash`。  
 `named_feature_ids` 必须经 `filter_named_ids`，禁止发明功能 ID。  
-出处 `(path, chunk_id)` 多重集 = 本轮 `C_gen`。块外数字由 `post_check_answer` 返回 `numbers_ok=false` 并纳入证据检查失败，最多修正一次；不得只附提示后照常交付。冲突按来源并列、不裁决。检查详情见 §10。
+出处 `(path, chunk_id)` 多重集 = 本轮 `C_gen`。2026-10-13 用户确认本版本暂时停用代码数字守卫：不再把证据外数字自动并入 fail；`post_check_answer` 的内部兼容字段 `numbers_ok=null` 表示未运行，不表示数字校验通过。金额、期限、比例、单位及角色关系仍由模型 Evidence check 核验，其失败沿既有流程最多修正一次。冲突按来源并列、不裁决。检查详情见 §10。
 
 ## 6. H5 主链路
 
@@ -152,7 +153,7 @@ User 写失败不启动模型。Assistant 保存与 Runtime 保存分别表达�
 
 1. **发明功能 ID**：改写结果必须过滤；不要为了「召回更好」放行未知 id。
 2. **公开身份漏正文**：`rerank` / `citations` 的 `c_gen` 不得带全文 `content`。
-3. **数字泄漏**：数字检查结果必须进入 Evidence check；失败草稿不得作为有效版本交付。
+3. **数字与业务关系**：本版本代码数字守卫停用，模型 Evidence check 的实质数字错误仍须保留；失败草稿不得作为有效版本交付，不因数字出现在原文里就放行业务关系错误。
 4. **超长块**：oversized 只进失败清单，禁止截断入库。
 5. **切块源**：只扫 `brief/current.md` 的 `chunk:default`；不要改去扫 `PRD.md`。
 6. **C34 热度**：按 `C_gen.feature_id` 去重计次，不要改成按 `named_feature_ids` 或空路。
@@ -195,7 +196,7 @@ User 写失败不启动模型。Assistant 保存与 Runtime 保存分别表达�
 | `kb_conv_messages` | 一条实际消息一行；`seq` 在会话内唯一；`round_id` 为 `lr-` 逻辑回合；`round_seq` 为该回合 User 的 seq；请求幂等约束 `UNIQUE(conv_id, client_request_id)` |
 | Assistant 版本 | 一次执行对应一条 Assistant/一个版本，`version_no, is_current, exec_id, op_type, completeness` 分别标识；刷新不新增 User |
 | `kb_conv_clears` | 每次清空记 `boundary_seq, actor_id` |
-| `qa_rounds` | Runtime 每执行一行；`schema_ver=2`，六类状态分开；`snapshot, pending_reply, router, task_prep, rewrite, call_usage, evidence_check, recall, history_refs, answer_process` 为 JSON；`finished_at` 在终态写入，补存不改变 |
+| `qa_rounds` | Runtime 每执行一行；`schema_ver=2`，六类状态分开；`snapshot, pending_reply, router, task_prep, rewrite, call_usage, evidence_check, recall, history_refs, answer_process, task_check, config_binding, llm_requests` 为 nullable JSON；另有 nullable `config_package_id`；`finished_at` 在终态写入，补存不改变 |
 
 新库由 `sql/init.sql` 建表，旧卷由各 Store 启动时查缺补列/索引。消息事实源与 Runtime 分开，不能用客户端 payload 覆盖已保存的原文。
 
@@ -211,6 +212,12 @@ User 写失败不启动模型。Assistant 保存与 Runtime 保存分别表达�
 | `runtime_save` | saved / partial / failed |
 
 空值表示未知。无 `schema_ver` 的旧记录六类状态均返回 null，不补成成功。Runtime 插入阶段为 partial，终态更新成功才为 saved；消息保存结果独立。
+
+`task_check` 为 `task-check-v1`，保留原 Router/TaskPrep 初判、确定性复核变化、最终任务/缺口/整体组、实际消费者集合及完成/未完成原因；短目标和真实引用范围不等于历史正文，私有长推理不保存。就绪不等于已消费或交付；终态任务事实与六类状态同次保存，最终更新失败仍标部分覆盖。
+
+`config_binding` 为 `config-binding-v1`：按受理时深拷贝记录包 ID、整包 SHA、候选修订、各实际 Prompt SHA 和 Schema，已声明的协议包另记 SHA，不保存 Prompt 正文、不用当前配置回填旧执行。`llm_requests` 为 `llm-requests-v1`，分别记录 production/test 域、执行/逻辑回合/输入消息、覆盖与保存状态，以及每次实际 chat HTTP 尝试的稳定 `request_id`、步骤、职责、实际任务集合和共享关系。刷新为新执行；重发或兼容回退保留不同请求 ID，共享引用按同一 ID 识别。
+
+请求观察从供应商普通/流式响应采集实际 input/output/total token，各字段缺失为 null、真实 0 保留，total 不由 input+output 推算；缓存/推理分项不二次累加。派发前缺 Key 不伪造请求，失败/取消/超时保留已有量和缺失原因。每次请求结束增量更新源 Runtime，终态再保存完整性；删除屏障后晚到回调不重新 INSERT 源行。embedding/rerank 工具次数与估算预算不混入实际 LLM 三项。查询/展示见 kb-auth §10、§13.3。
 
 ### 9.2 会话和消息接口
 
@@ -262,21 +269,27 @@ Router 输出 `route, requires_history, confidence, reason`；route 仅 knowledg
 
 ### 10.2 任务、缺口和改写
 
-- 任务准备输出 `tasks, excluded, information_gaps, response_constraint`；最多 6 个任务，id 唯一；依赖必须存在且不能成环。准备阶段 check 只认 ready / needs_history / needs_user_input / ambiguous / blocked_by_dependency / out_of_scope；knowledge_insufficient 和 error 留给执行阶段。
+- `task-prep-v2` 显式输出 `schema_version, tasks, excluded, information_gaps, response_constraint, history_requirements, answer_groups`，空数组不省略。最多 6 个任务，ID 唯一；每项有 goal/mode/scope/constraints/depends_on/gap_ids/history_requirement_ids/target。依赖必须存在且无环；准备阶段 check 只认 ready / needs_history / needs_user_input / ambiguous / blocked_by_dependency / out_of_scope，knowledge_insufficient 和 error 留给执行阶段。
+- target.kind 为 none/current_input/history_answer/history_clarification；核验不能为 none，当前目标 text 必须来自当前原句。历史要求声明关联任务、用途 continuation/deduplicate/verification/reference/comparison、必要性、来源 current_input/carry 的短连续原文 quote、目标类别/线索及可空实际身份。完整目标 required_scope=full；仅用户明确指定片段时用 fragment。声明不证明已经取得原文，来源拼接/改写、伪造身份、目标/用途错配仍拒绝。
+- 必要 gap 只含 history_object/user_condition/candidate_choice；知识未知不制造用户条件缺口。任务/gap 双向关联按真实声明复核，未解决 gap、依赖和 `answer_groups(policy=all_ready)` 共同计算最大可执行集合。整体组保留真实来源，不靠约束词表猜测；更正只重开对应任务的关联缺口。可靠承接中已交付且未重开的任务可满足依赖，但不重做。
 - 输出非法/调用失败为 `task_prep_invalid/task_prep_fail`，不降级单任务、不重试。就绪项合并执行一次知识链路，缺条件或越界项明确说明；混合交付为 partial。
-- 跨轮承接取清空边界之后最近逻辑回合的当前版本，只有 clarify/partial 才恢复原任务、候选和未完成项；不受 L1 窗口限制，不把已交付项自动重做。
-- Rewriter v3 输出 `status=ready|needs_context, standalone_query, response_constraint, missing_context[], confidence, named_feature_ids, same_topic`。ready 需非空 query、无缺口；needs_context 将 query 置空且必须有缺口，task_id 必须属于本轮就绪任务。旧 `rewrite_query` 是 standalone_query 的适配字段。
+- 默认跨轮承接取清空边界后最近逻辑回合的当前 clarify/partial 版本；用户明确选择的旧版只在真实绑定同一承接回合后切换所消费承接事实，不改变采用版本，不按相似度或模型建议恢复已交付项。
+- 原 `parse_rewrite_v3/Pipeline.rewrite` 入口解析 `rewrite-v4`，输出增加 `schema_version/query_task_ids`，其余 `status=ready|needs_context, standalone_query, response_constraint, missing_context[], confidence, named_feature_ids, same_topic` 保留。ready 需非空 query、无 gap，Query 任务集合须恰等于本轮可执行集合；needs_context 的 Query/任务集合为空且有合法关联 gap，历史缺口携带完整历史要求并核对原话。旧 `rewrite_query` 仅为 standalone_query 的适配字段，旧结构不补造新任务身份。
 - `same_topic` 只决定复用上轮块，不等于 requires_history。功能 id 仍过滤；任一非法为 rewrite_fail。
-- 缺用户条件走澄清；缺历史对象按 §11 同一执行预算追溯，必要时再改写一次；不重新跑 Router。追溯关闭或仍缺材料时说明受限，不把未知写成无规则。
+- 改写局部缺口只影响对应任务并保留整体组与约束。缺用户条件走澄清；缺历史对象按 §11 同一预算追溯。只有实际范围或语境改变才允许唯一一次再改写，不重新跑 Router；第二次仍失败/缺口不能发第三次或复用旧 Query。服务端 query_blocked_reason 表示未形成合法 Query 的真实停止原因，不伪造用户缺口。
+- `effective-input-v1` 统一当前可执行 task_ids、任务范围/表达约束/整体组、用途相关且实际绑定的历史、核验目标及非执行说明。Rewrite、retrieve、Generate、Check、Repair消费同一有效 text 与任务集合；original_question 单列来源事实，不恢复被排除任务。最终交接再核来源权限/身份/范围及 Query 覆盖，不以 Router requires_history 或最近 Assistant 替代真实依赖。
 
 ### 10.3 生成、引用与证据检查
 
 - Generate 输入含原句、独立问句、任务/缺口、回答约束、本地提问时间、知识只有当前 brief 的版本说明，以及必要历史原文。刷新沿用原 time_base。历史回答只用于理解，不是现行规则证据；新证据推翻旧结论应更正，冲突并列。
-- 要求避免重复或核验时须携带对应此前回答；现有核验目标仍取 L1 最近回答。必需交接缺失报 `generate_contract_fail`。
+- 普通避免重复只约束表达，不创建历史前提。只有明确历史用途对应当前可执行任务，才传入实际绑定原文；当前核验用 current_input，历史核验分别保留 history_answer/history_clarification 及实际消息/执行/回合/版本。必需原文或身份/范围不满足时报 `generate_contract_fail`，不能取 L1 最近回答补位。
 - 公开来源带 `content_scope=full|excerpt`；仅有摘要时不冒充全文，清空不对应正文的 hash。`GET /api/kb/chunk?path=&chunk_id=&content_hash=` 在原文打开前复核：404 `source_not_found`、409 `source_changed`、503 `source_unavailable`，不在 hash 不符时返回新正文。
-- Evidence check 输出 `check_status=pass|fail, issues[{answer_span,evidence_ids,reason}], conflict`。证据 id 只能来自本轮；pass 与问题列表为空一致；非法或空输出/超时是检查异常，不能放行。
-- 首检失败、尚未修正且总截止剩余至少 120 秒时，最多一次修正并复查。块外数字加入 fail。检查/修正无技术重试；复查仍失败只保存失败说明，不采用错误稿；检查异常为 error_notice。非知识、澄清或说明出口为 not_run。
-- Runtime 记录检查轮次、证据身份、草稿 hash、修正次数、预算停止原因与最终 hash，不存被淘汰草稿全文或证据正文；`call_usage` 由服务端累计，任何分支不归零。
+- Evidence check 输出必需 `check_status=pass|fail, issues[{answer_span,evidence_ids,reason}]`；`pass` 必须含布尔 `conflict`，`fail` 且问题列表有效时可省略未完成判断的 `conflict`。省略在后端归一化为 `null`（未报告），不推定为 `false`；模型明确返回非布尔 `conflict` 仍非法。证据 id 只能来自本轮；pass 与问题列表为空一致；非法或空输出/超时是检查异常，不能放行。
+- `answer_span` 直接摘录保持兼容；仅成对加粗、斜体或行内代码标记差异时，允许去样式后唯一匹配并恢复原答案中的连续摘录。数值、否定词、单位、正文标点不变，删除线/链接目标及未闭合标记不忽略；无法唯一定位仍为检查异常。定位容错不删除 issues 或把 fail 改为 pass，JSON字段及 `check-v2` 保持。
+- Check/Repair输入保留本轮块已有`feature_id`（未知为空，不从path推断），与`path/chunk_id/heading`一起仅证明来源身份；正文/E编号保持。Generate同步接收该块已有`heading`（JSON转义，缺失为空、不从正文或anchor猜测），正文/hash/范围保持；Recall的L1身份行提供对应消息实际`version_no/is_current`，缺失为null、不猜当前，不改变准确版本/来源保护。服务端另提供相同的知识版本限制及本轮块数量/已有功能来源，限定为系统范围和当前证据覆盖事实，不代表全知识库没有规则，也不能新增业务权益规则。模型输出JSON、解析器、修正次数及预算不变。
+- 2026-10-13 Check Prompt 窄调：同一来源的忠实简称、同义概括和中外文对应名称不因字面差异判错；未提及某角色权益不推定为否定；报遗漏前核对全文同一对象与场景的已有条件；issues 仅包含实际成立的错误，已核对正确的项目不得列入。真实角色、数字、条件和来源错配仍须检出；解析器不按 reason 关键词删除问题或把 fail 改为 pass，JSON 协议、16/64及预算保持。此项与数字守卫停用的源码/运行生效范围以任务检查专题 `steps-verified.md §7` 最新记录为准。
+- 首检失败、尚未修正且总截止剩余至少 120 秒时，最多一次修正并复查。修正将检查反馈作为待核实候选，以同份全部证据和完整草稿确认；只修成立问题，反馈reason不构成新业务证据，不因一项误报忽略其它真实错误。本版本不再额外并入代码数字问题，保持模型 Check 的解析结果。检查/修正无技术重试；复查仍失败只保存失败说明，不采用错误稿；检查异常为 error_notice。非知识、澄清或说明出口为 not_run。
+- Runtime 记录检查轮次、证据身份、草稿 hash、修正次数、预算停止原因与最终 hash，不存被淘汰草稿全文或证据正文；`call_usage` 由服务端累计，任何分支不归零。`check-v2` 的失败轮次允许 `conflict=null` 表示未报告，沿有效 issues 进入既有修正流程；旧 `check-v1` 记录保持原值，无数据迁移。此增量本地部署及验证范围见任务检查专题 `steps-verified.md §7`。
 - 任务和交接仍通过请求内 cfg 的 `_task_brief/_task_ids/_handoff` 传入 Pipeline；完整 Generate 职责槽位尚未接入，当前 system_prompt 仍生效，见 kb-auth §11。
 
 ## 11. Conversation Memory 与历史回看
@@ -295,9 +308,11 @@ MemoryScope 由服务端绑定 account_id、conv_id、before_seq、exclude_round
 
 `read` 支持 self/prev/next/around，一次最多 3 回合；长消息只给命中附近最多 1500 字并标范围。时间使用 KB_DISPLAY_TZ 和 time_base；明确时间只在区间内定位，模糊时间最多向前后各放宽一个同等跨度，标已放宽；migrated_ltd 不参与按时间定位。
 
+指定消息或 `round_id+version_no` 读取准确版本；同时给消息和版本须指向同一事实，不回退当前版。历史要求的 resolution 保留实际 message_id/exec_id/round_id/version_no、全文或片段及半开 range/total_chars；每次绑定复核当前本人会话、清空/隐藏/删除及本问快照边界，片段不足完整目标时标 partial。L1 身份行只提供对应消息的真实版本/采用值，缺失 null，显示回合序号不是可调用的 round_id。
+
 缺历史对象时才进入受控追溯。默认预算：调用 6 次、判断 4 步、同一步最多派发 3 项、恢复原文最多 6000 tokens；单次 read 最多 3 回合；总截止剩余不足 60 秒不再派发。两处追溯共用同一预算，不归零；预算任一为 0 即关闭，配置包可在合法范围调整或明确停用历史恢复。一次 search 的子查询当前顺序执行，派发上限不等于实际并行执行。
 
-动作只认 search/read/handoff/clarify/finish，服务端校验。只可交接本执行实际读到的回合；连续两步没有新来源停止；多个合理候选需澄清，依赖对象变化需重开相关缺口。没找到只说明当前可检索范围，覆盖不全时加注，不声称从未发生。Runtime recall 只存 id、状态、原因和预算，不存原文。
+动作只认 search/read/handoff/clarify/finish，服务端校验。新历史要求 handoff 用 `message_ids` 指向本执行实际读到且满足目标类别/身份/范围的消息，不能用回合 ID 代替指定版本；同回合多个实际版本分别保留。连续两步没有新来源停止；多个真实候选需澄清，依赖对象变化重开对应 gap；失败或追溯关闭保留真实未完成原因，独立任务继续。没找到只说明当前可检索范围，覆盖不全时加注，不声称从未发生。Runtime recall 只存 id、状态、原因和预算，不存原文。
 
 ### 11.3 回看、旧版本与重述
 
@@ -308,7 +323,8 @@ conversation_task 且全部就绪任务为回看/重述时，在知识依赖检�
 ## 12. 当前限制与验证边界
 
 - 无断点补流；重启遗留执行只在读取时报告中断。进程内保存承载或诊断计数重启会丢失。
-- 逐任务 knowledge_insufficient 与逐任务拆开检查/交付尚未完整实现，多任务集中检查一份草稿；核验目标仍固定为 L1 最近一条回答。
+- 逐任务 knowledge_insufficient 与逐任务拆开检查/交付尚未完整实现，多任务集中检查一份草稿；已实现的显式历史/当前目标保护不保证模型每次正确声明或遵循任务。
 - 旧 payload 兼容缓存仍存在，但 answer-history 已用于登录加载和切换会话恢复服务端版本；不得再笼统写“前端只读 payload”。
 - 不做跨会话记忆、长期记忆、开放式工具循环。配置未接入项与后台诊断限制见 kb-auth §14。
 - 自动化替身测试不证明真实模型质量或供应商计费 token；历史真实模型和浏览器证据可在前提不变时复用，本轮结果及未验证范围见进度记录。
+- 用户2026-10-14接受同组140单轮118符合/20不符/2歧义（84.3%）及已知偏差，将余下业务答案、模型任务行为和Check误报优化延期。原90%+目标未达成，三次稳定性/420语义矩阵未补跑，不改写为通过；工程与契约结算按该明确决定单列。本期冻结版本经用户确认已发布到当前本机hayyo-docs，后续生产变更仍须相应授权。

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 HEAT_SCAN_LIMIT = 20000
 SOURCE = "qa_rounds（执行记录）"
@@ -11,6 +13,38 @@ TIME_FIELD = "created_at（执行开始时间，UTC 存储）"
 ACCEPTED = "已接受执行：有 schema_ver 且有逻辑回合；被拒请求（忙碌、重复、未找到、提问未保存）不计"
 LEGACY = "旧记录（无 schema_ver）无法映射，单列 legacy_rows，不计入各指标"
 NOT_CONNECTED = "未接入"
+
+
+def activity_series(rows: list[dict], start: datetime, end: datetime, tz: str, domain: str = 'production') -> dict:
+    """Only calendar-day counts leave the server; reuse the already scoped source read."""
+    def utc(value):
+        stamp = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        return stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)
+
+    zone = ZoneInfo(tz)
+    begin, finish = utc(start), utc(end)
+    last = (finish - timedelta(microseconds=1)).astimezone(zone).date()
+    first = max(begin.astimezone(zone).date(), last - timedelta(days=6))
+    counts = {(first + timedelta(days=i)).isoformat(): 0 for i in range((last-first).days+1)}
+    unknown = 0
+    for row in rows:
+        if domain != 'test' and (row.get('schema_ver') is None or row.get('logical_round_id') is None):
+            continue
+        ledger = row.get('llm_requests')
+        if isinstance(ledger, dict) and ledger.get('domain') not in (None, domain):
+            continue
+        try:
+            stamp = utc(row.get('created_at'))
+        except (ValueError, TypeError):
+            unknown += 1
+            continue
+        key = stamp.astimezone(zone).date().isoformat()
+        if begin <= stamp < finish and key in counts:
+            counts[key] += 1
+    return {'items': [{'date': key, 'count': value} for key, value in counts.items()],
+            'tz': tz, 'unknown_time_count': unknown, 'domain': domain,
+            'rule': '所选范围内最后最多7个日历日；按开始时间统计已受理测试' if domain == 'test' else
+                    '所选范围内最后最多7个日历日；按执行开始时间统计已接受执行，含刷新，排除旧记录与被拒请求'}
 
 
 def _ratio(num: int, den: int) -> dict:
@@ -90,7 +124,7 @@ def compose(counts: dict, heat: dict) -> dict:
             "p50_ms": _percentile(durations, 0.5),
             "p95_ms": _percentile(durations, 0.95),
         }, "毫秒", "finished_at − created_at；只算已结束且有终态时间的执行", unknown=c.get("dur_unknown", 0)),
-        _metric("model_usage", "模型/工具用量", c.get('calls'), "次调用", '已记录 call_usage 合计；缺字段为未知。供应商 token 用量未记录',
+        _metric("model_usage", "模型/工具用量", c.get('calls'), "次调用", '已记录 call_usage 合计；缺字段为未知。供应商实际 token 另列，不按次数推算',
                 status='recorded' if 'calls' in c else 'not_connected'),
     ]
     feedback = [

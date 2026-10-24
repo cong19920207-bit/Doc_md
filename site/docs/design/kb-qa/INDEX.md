@@ -36,5 +36,5 @@ updated: "2026-10-03"
 | 按 STEP 实施 | [`Hayyo-知识问答-STEP-验证版.md`](Hayyo-知识问答-STEP-验证版.md) |
 | 看里程碑顺序（M1–M4） | [`Hayyo-知识问答-实施计划.md`](Hayyo-知识问答-实施计划.md) |
 | 搞懂单路 / 多意图、K 与 n、改写和回答是不是同一个模型 | [`../../../../knowledge/INDEX.md`](../../../../knowledge/INDEX.md) |
-| 对照「等级2+VIP5+拉新」或「VIP 有多少等级」整轮怎么走 | [`../../../../knowledge/案例-跨功能与单功能.md`](../../../../knowledge/案例-跨功能与单功能.md) |
+| 对照「等级2+VIP5+拉新」或「VIP 有多少等级」整轮怎么走 | [`../../../../knowledge/notes/案例-跨功能与单功能.md`](../../../../knowledge/notes/案例-跨功能与单功能.md) |
 | 看旧口径、草稿、审查 Diff | 仅在对比时打开 [`history/INDEX.md`](history/INDEX.md) |

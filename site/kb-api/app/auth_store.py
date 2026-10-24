@@ -71,6 +71,11 @@ LOGIN_FAIL_MSG = "用户名或密码不正确"
 LOGIN_LOCK_MSG = "登录失败，请稍后重试"
 OLD_PASSWORD_MSG = "原密码不正确"
 
+
+class AuthUnavailable(RuntimeError):
+    """认证存储暂不可用或提交结果未确认，不能解释为凭证失效。"""
+
+
 AUTH_SCHEMA_SQL = (
     """
     CREATE TABLE IF NOT EXISTS kb_roles (
@@ -260,6 +265,7 @@ class MemoryAuthRepo:
     """测试用内存库，语义与 MySQL 表一致。"""
 
     def __init__(self) -> None:
+        self._account_lock = threading.RLock()
         self.reset()
 
     def reset(self) -> None:
@@ -313,6 +319,31 @@ class MemoryAuthRepo:
 
     def insert_session(self, row: dict) -> None:
         self.sessions[row["id"]] = dict(row)
+
+    def create_session_if_current(self, row: dict, password_hash: str) -> bool:
+        with self._account_lock:
+            account = self.get_account(str(row["account_id"]))
+            if not account or not account.get("enabled") or account["password_hash"] != password_hash:
+                return False
+            self.insert_session(row)
+            return True
+
+    def change_password_and_revoke(self, account_id: str, expected_hash: str,
+                                   new_hash: str, now: datetime) -> bool:
+        with self._account_lock:
+            account = self.get_account(account_id)
+            if not account or not account.get("enabled") or account["password_hash"] != expected_hash:
+                return False
+            before_sessions = {sid: dict(row) for sid, row in self.sessions.items()
+                               if row.get("account_id") == account_id}
+            try:
+                self.update_password_hash(account_id, new_hash, now)
+                self.revoke_account_sessions(account_id, now)
+            except Exception:
+                self.accounts[account_id] = account
+                self.sessions.update(before_sessions)
+                raise
+            return True
 
     def get_session(self, session_id: str) -> dict | None:
         row = self.sessions.get(session_id)
@@ -521,6 +552,50 @@ class MysqlAuthRepo:
                 cur.execute("SELECT * FROM kb_sessions WHERE id=%s", (session_id,))
                 row = cur.fetchone()
         return dict(row) if row else None
+
+    def create_session_if_current(self, row: dict, password_hash: str) -> bool:
+        # 与改密锁同一账号行：旧密码校验完成后，不能跨过改密提交再建立 Session。
+        with self._conn() as conn:
+            conn.begin()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT password_hash, enabled FROM kb_accounts WHERE id=%s FOR UPDATE",
+                                (row["account_id"],))
+                    account = cur.fetchone()
+                    if not account or not account.get("enabled") or account["password_hash"] != password_hash:
+                        conn.rollback()
+                        return False
+                    cur.execute(
+                        "INSERT INTO kb_sessions (id, account_id, created_at, expires_at, revoked_at) "
+                        "VALUES (%s,%s,%s,%s,%s)",
+                        (row["id"], row["account_id"], row["created_at"], row["expires_at"], row.get("revoked_at")),
+                    )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        return True
+
+    def change_password_and_revoke(self, account_id: str, expected_hash: str,
+                                   new_hash: str, now: datetime) -> bool:
+        with self._conn() as conn:
+            conn.begin()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT password_hash, enabled FROM kb_accounts WHERE id=%s FOR UPDATE", (account_id,))
+                    account = cur.fetchone()
+                    if not account or not account.get("enabled") or account["password_hash"] != expected_hash:
+                        conn.rollback()
+                        return False
+                    cur.execute("UPDATE kb_accounts SET password_hash=%s, updated_at=%s WHERE id=%s",
+                                (new_hash, now, account_id))
+                    cur.execute("UPDATE kb_sessions SET revoked_at=%s WHERE account_id=%s AND revoked_at IS NULL",
+                                (now, account_id))
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        return True
 
     def revoke_session(self, session_id: str, revoked_at: datetime) -> None:
         with self._conn() as conn:
@@ -825,17 +900,15 @@ class AuthStore:
             return None
         try:
             sess = self.repo.get_session(session_id)
+            if not sess or sess.get("revoked_at") is not None:
+                return None
+            expires = _dt(sess.get("expires_at"))
+            if expires is None or expires <= self.now():
+                return None
+            account = self.hydrate_account(self.repo.get_account(str(sess["account_id"])))
         except Exception as exc:  # noqa: BLE001
-            log.warning("get session failed: %s", exc)
-            return None
-        if not sess:
-            return None
-        if sess.get("revoked_at") is not None:
-            return None
-        expires = _dt(sess.get("expires_at"))
-        if expires is None or expires <= self.now():
-            return None
-        account = self.hydrate_account(self.repo.get_account(str(sess["account_id"])))
+            log.warning("auth read unavailable: %s", exc)
+            raise AuthUnavailable("auth read unavailable") from exc
         if not account or not account.get("enabled"):
             return None
         return account
@@ -849,10 +922,15 @@ class AuthStore:
 
     def _bump_fail(self, username: str) -> None:
         row = self.repo.get_lock(username) or {"fail_count": 0, "locked_until": None}
-        fail_count = int(row.get("fail_count") or 0) + 1
+        fail_count = int(row.get("fail_count") or 0)
         locked_until = _dt(row.get("locked_until"))
+        now = self.now()
+        if locked_until is not None and locked_until <= now:
+            fail_count = 0
+            locked_until = None
+        fail_count += 1
         if fail_count >= settings.AUTH_LOCK_FAILS:
-            locked_until = self.now() + timedelta(seconds=settings.AUTH_LOCK_SECONDS)
+            locked_until = now + timedelta(seconds=settings.AUTH_LOCK_SECONDS)
         self.repo.set_lock(username, fail_count, locked_until)
 
     def _clear_fail(self, username: str) -> None:
@@ -1004,6 +1082,13 @@ class AuthStore:
         return ok
 
     def login(self, username: str, password: str, ip: str = "") -> dict:
+        try:
+            return self._login(username, password, ip)
+        except Exception as exc:
+            log.warning("login unavailable: %s", exc)
+            raise AuthUnavailable("login unavailable") from exc
+
+    def _login(self, username: str, password: str, ip: str) -> dict:
         name = (username or "").strip()
         if self._locked(name):
             self.write_audit(
@@ -1031,13 +1116,23 @@ class AuthStore:
         self._clear_fail(name)
         now = self.now()
         sid = secrets.token_urlsafe(32)
-        self.repo.insert_session({
+        created = self.repo.create_session_if_current({
             "id": sid,
             "account_id": account["id"],
             "created_at": now,
             "expires_at": now + timedelta(seconds=settings.AUTH_SESSION_SECONDS),
             "revoked_at": None,
-        })
+        }, str(account["password_hash"]))
+        if not created:
+            self.write_audit(
+                "login_fail",
+                actor_id=str(account["id"]),
+                actor_username=name,
+                ip=ip,
+                detail={"reason": "account_changed"},
+                result="failed",
+            )
+            return {"ok": False, "locked": False, "message": LOGIN_FAIL_MSG, "status": 401}
         self.write_audit(
             "login_success",
             actor_id=str(account["id"]),
@@ -1054,15 +1149,25 @@ class AuthStore:
             self.repo.revoke_session(session_id, self.now())
         except Exception as exc:  # noqa: BLE001
             log.warning("logout revoke failed: %s", exc)
+            raise AuthUnavailable("logout revoke unavailable") from exc
 
     def change_password(self, account: dict, old_password: str, new_password: str, ip: str = "") -> dict:
+        try:
+            return self._change_password(account, old_password, new_password, ip)
+        except Exception as exc:
+            log.warning("password change unavailable: %s", exc)
+            raise AuthUnavailable("password change unavailable") from exc
+
+    def _change_password(self, account: dict, old_password: str, new_password: str, ip: str) -> dict:
         if not verify_password(old_password or "", str(account.get("password_hash") or "")):
             return {"ok": False, "message": OLD_PASSWORD_MSG, "status": 400}
         if not (new_password or "").strip():
             return {"ok": False, "message": "新密码不能为空", "status": 400}
         now = self.now()
-        self.repo.update_password_hash(str(account["id"]), hash_password(new_password), now)
-        self.repo.revoke_account_sessions(str(account["id"]), now)
+        changed = self.repo.change_password_and_revoke(str(account["id"]), str(account["password_hash"]),
+                                                      hash_password(new_password), now)
+        if not changed:
+            return {"ok": False, "message": OLD_PASSWORD_MSG, "status": 400}
         self.write_audit(
             "password_change",
             actor_id=str(account["id"]),

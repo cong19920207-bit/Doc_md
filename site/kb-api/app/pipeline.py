@@ -9,6 +9,7 @@ from typing import Any, AsyncIterator, Callable
 
 from . import settings
 from .prompts import slot_text
+from .effective_input import scoped_original
 from .aliases import collection_for, filter_named_ids, format_alias_hint, known_feature_ids
 from .models_ext import ModelClients, ModelError
 from .store import VectorStore
@@ -36,12 +37,13 @@ def parse_rewrite(raw: str) -> dict:
     return {"rewrite_query": query, "same_topic": same, "named_feature_ids": named}
 
 
-REWRITE_V3_VER = "rewrite-v3"
+REWRITE_V3_VER = "rewrite-v4"
 REWRITE_V3_FIELDS = (
     "status", "standalone_query", "response_constraint", "missing_context", "confidence",
     "named_feature_ids", "same_topic",
+    "schema_version", "query_task_ids",
 )
-MISSING_CONTEXT_TYPES = ("history_object", "user_condition")
+MISSING_CONTEXT_TYPES = ("history_object", "user_condition", "candidate_choice")
 
 
 class RewriteInvalid(ValueError):
@@ -74,6 +76,8 @@ def parse_rewrite_v3(raw: str, task_ids: list[str] | None = None) -> dict:
     for key in REWRITE_V3_FIELDS:
         if key not in obj:
             raise RewriteInvalid(f"missing:{key}", text)
+    if obj["schema_version"] != REWRITE_V3_VER:
+        raise RewriteInvalid("schema_version", text)
     status = obj["status"]
     if status not in ("ready", "needs_context"):
         raise RewriteInvalid("status", text)
@@ -95,6 +99,8 @@ def parse_rewrite_v3(raw: str, task_ids: list[str] | None = None) -> dict:
     missing_raw = obj["missing_context"]
     if not isinstance(missing_raw, list):
         raise RewriteInvalid("missing_context", text)
+    if status == "ready" and missing_raw:
+        raise RewriteInvalid("ready_with_missing", text)
     missing: list[dict] = []
     for item in missing_raw:
         if not isinstance(item, dict) or item.get("type") not in MISSING_CONTEXT_TYPES:
@@ -105,7 +111,29 @@ def parse_rewrite_v3(raw: str, task_ids: list[str] | None = None) -> dict:
             raise RewriteInvalid("missing_context", text)
         if task_ids is not None and tid not in task_ids:
             raise RewriteInvalid("missing_context_task", text)
-        missing.append({"task_id": tid, "type": item["type"], "clue": clue.strip()[:300]})
+        normalized = {"task_id": tid, "type": item["type"], "clue": clue.strip()[:300]}
+        if item["type"] == "history_object":
+            from .tasks import TaskPrepError, _history_requirements
+            try:
+                history = _history_requirements([item.get("history_requirement")], set(task_ids or [tid]), text)[0]
+            except TaskPrepError as exc:
+                raise RewriteInvalid("missing_context_history", text) from exc
+            if tid not in history["task_ids"]:
+                raise RewriteInvalid("missing_context_history_association", text)
+            normalized["history_requirement"] = history
+        if "candidates" in item:
+            if not isinstance(item["candidates"], list) or any(not isinstance(c, str) for c in item["candidates"]):
+                raise RewriteInvalid("missing_context_candidates", text)
+            normalized["candidates"] = item["candidates"]
+        missing.append(normalized)
+    declared = obj["query_task_ids"]
+    if (not isinstance(declared, list) or any(not isinstance(tid, str) or not re.fullmatch(r"T\d{1,3}", tid) for tid in declared)
+            or len(set(declared)) != len(declared)):
+        raise RewriteInvalid("query_task_ids", text)
+    if status == "ready" and (not declared or task_ids is not None and set(declared) != set(task_ids)):
+        raise RewriteInvalid("query_task_ids", text)
+    if status == "needs_context" and declared:
+        raise RewriteInvalid("needs_context_query_tasks", text)
     if status == "ready":
         # ready 必须能独立检索；不检索空串
         if not query:
@@ -118,6 +146,8 @@ def parse_rewrite_v3(raw: str, task_ids: list[str] | None = None) -> dict:
         query = ""
     return {
         "status": status,
+        "schema_version": REWRITE_V3_VER,
+        "query_task_ids": list(declared),
         "standalone_query": query,
         "rewrite_query": query,
         "same_topic": obj["same_topic"],
@@ -212,28 +242,38 @@ def apply_floor(ordered: list[dict], named_ids: list[str], n: int) -> list[dict]
     return picked[:n_prime]
 
 
-def numbers_ok(answer: str, blocks: list[dict], original: str = "") -> bool:
+def numbers_ok(
+    answer: str, blocks: list[dict], original: str = "", *,
+    task_ids: tuple[str, ...] | list[str] = (), evidence_ids: tuple[str, ...] | list[str] = (),
+) -> bool:
     """回答数字 ⊆ 生成块数字 ∪ 问句数字；出处序号不计入回答数字。"""
     allowed: set[str] = set()
     for b in blocks:
         allowed |= extract_numbers(b.get("content") or "")
     allowed |= extract_numbers(original or "")
-    found = extract_numbers(strip_citation_markers(answer or ""))
+    found = extract_numbers(strip_citation_markers(
+        answer or "", blocks, task_ids=task_ids, evidence_ids=evidence_ids,
+    ))
     return found <= allowed
 
 
-def build_rewrite_user(original: str, history_lines: list[str], core_docs_root=None, task_brief: str | None = None) -> str:
+def build_rewrite_user(original: str, history_lines: list[str], core_docs_root=None, task_brief: str | None = None,
+                       original_question: str | None = None, task_ids: list[str] | None = None) -> str:
     """改写用户消息：功能 ID 列表 + 口语对照。最终点名仍经 filter_named_ids。
     STEP-Q13：有任务说明时附上，独立问句只覆盖「执行」项（Q17 接手后改为正式交接）。"""
     ids = known_feature_ids(core_docs_root)
     brief = (
         f"{task_brief}\n独立问句只为「执行」项生成，不写入「未完成」「不执行」项。\n" if task_brief else ""
     )
+    source = ("原始用户输入（仅来源事实，待执行范围只以当前任务清单为准）：" + json.dumps(original_question, ensure_ascii=False) + "\n"
+              if original_question is not None else "")
+    scope = "当前完整执行task_id清单：" + json.dumps(task_ids, ensure_ascii=False) + "\n" if task_ids is not None else ""
     return (
         f"已有功能 ID：{json.dumps(ids, ensure_ascii=False)}\n"
         f"口语→功能 ID：\n{format_alias_hint(core_docs_root)}\n"
         f"上一轮摘要：\n" + ("\n".join(history_lines) or "（无）") + "\n"
         f"本轮原句：{original}\n"
+        f"{source}{scope}"
         f"{brief}"
         "只输出 JSON。"
     )
@@ -246,11 +286,18 @@ class Pipeline:
         self.config_getter = config_getter
 
     async def rewrite(self, original: str, history: list[dict], cfg: dict) -> dict:
+        original = scoped_original(original, cfg)
         hist_lines = []
         # history 已由 L1 按完整回合和 token 上限组装；旧 history_turns 不得再次截半轮。
-        for h in history:
-            hist_lines.append(f"{h.get('role')}: {h.get('text')}")
-        user = build_rewrite_user(original, hist_lines, task_brief=cfg.get("_task_brief"))
+        if cfg.get("_effective_input"):
+            history_text = cfg["_effective_input"].get("history_text") or ""
+            if history_text:
+                hist_lines.append(history_text)
+        else:
+            for h in history:
+                hist_lines.append(f"{h.get('role')}: {h.get('text')}")
+        user = build_rewrite_user(original, hist_lines, task_brief=cfg.get("_task_brief"),
+                                  original_question=cfg.get("_original_question"), task_ids=cfg.get("_task_ids"))
         # STEP-Q17：唯一 Rewriter v3；Prompt 与解析器成套生效，/config 旧 rewrite_prompt 照存不用（后台编辑随 A10）
         messages = [
             {"role": "system", "content": slot_text('rewriter', cfg)},
@@ -267,6 +314,7 @@ class Pipeline:
         cfg: dict,
     ) -> dict:
         k = int(cfg.get("recall_k") or settings.DEFAULT_K)
+        original = scoped_original(original, cfg)
         query_text = f"{original}\n{rewrite_query}"
         vectors = await self.models.embed([query_text])
         vector = vectors[0]
@@ -345,13 +393,16 @@ class Pipeline:
         return apply_floor(ordered + leftover, named_ids, n)
 
     def generate_messages(self, original: str, rewrite: dict, c_gen: list[dict], cfg: dict) -> list[dict]:
-        empty_named = []
-        if len(rewrite.get("named_feature_ids") or []) >= 2:
+        original = scoped_original(original, cfg)
+        named = list(cfg.get('_named_feature_ids', rewrite.get('named_feature_ids') or []))
+        empty_named = cfg.get('_missing_named_feature_ids')
+        if empty_named is None:
             present = {b.get("feature_id") for b in c_gen}
-            empty_named = [fid for fid in rewrite["named_feature_ids"] if fid not in present]
+            empty_named = [fid for fid in named if fid not in present] if len(named) >= 2 else []
         parts = []
         for b in c_gen:
             ident = block_identity(b)
+            heading = json.dumps(ident["heading"], ensure_ascii=False)
             # STEP-Q18：hash 只在对应本次正文时给出；片段明确标注
             meta = f" content_hash={ident['content_hash']}" if ident["content_hash"] else ""
             if ident["content_scope"] == "excerpt":
@@ -359,17 +410,23 @@ class Pipeline:
             parts.append(
                 f"chunk_id={ident['chunk_id']} path={ident['path']} "
                 f"feature_id={ident['feature_id']} collection={ident['collection']} "
-                f"anchor={ident['anchor']}{meta}\n{ident['content']}"
+                f"anchor={ident['anchor']} heading={heading}{meta}\n{ident['content']}"
             )
-        extra = ""
+        extra = (
+            "本轮点名功能：" + json.dumps(named, ensure_ascii=False) + "\n"
+            "本轮无对应证据的点名功能：" + json.dumps(empty_named, ensure_ascii=False) + "\n"
+        )
         if empty_named:
-            extra = "以下点名功能本轮无块，必须声明这些功能文档未写：" + ", ".join(empty_named) + "。\n"
+            extra += "以下点名功能本轮无块，必须声明这些功能本轮未提供对应证据，不代表全知识库没有规则：" + ", ".join(empty_named) + "。\n"
         # STEP-Q13：任务说明（执行/未完成/不执行与回答约束）送达 Generate；无任务准备时不加
         brief = f"{cfg['_task_brief']}\n" if cfg.get("_task_brief") else ""
         # STEP-Q18：Rewriter 的回答约束、时间、知识版本、相关历史回答与核验目标实际送达
         handoff = self._handoff_text(rewrite, cfg.get("_handoff"))
+        scope_head = "当前可执行任务输入" if cfg.get("_effective_input") else "原句"
+        facts = ("原始用户输入（仅来源事实，不能扩充当前执行任务）：" + json.dumps(cfg["_original_question"], ensure_ascii=False) + "\n"
+                 if cfg.get("_effective_input") and "_original_question" in cfg else "")
         user = (
-            f"原句：{original}\n独立问句：{rewrite.get('rewrite_query')}\n"
+            f"{scope_head}：{original}\n{facts}独立问句：{rewrite.get('rewrite_query')}\n"
             f"{brief}{handoff}{extra}本轮生成集：\n" + "\n\n".join(parts)
         )
         return [
@@ -390,9 +447,16 @@ class Pipeline:
         history = handoff.get("history") or []
         if history:
             lines.append("相关历史对话（旧→新；只用于理解指代与避免重复，不是知识证据）：\n" + "\n\n".join(history))
-        target = handoff.get("verification_target")
-        if target:
-            lines.append(f"核验目标（被核验的此前回答原文）：\n{target}")
+        targets = handoff.get("verification_targets")
+        if targets is not None:
+            for target in targets:
+                if target["kind"] == "current_input":
+                    lines.append(f"核验目标（当前明确说法，task_id={target['task_id']}）：\n{target['text']}")
+                else:
+                    lines.append(f"对应核验task_id={target['task_id']}，来源={json.dumps(target.get('reference'), ensure_ascii=False)}")
+                    lines.append(f"核验目标（被核验的此前回答原文）：\n{target['text']}")
+        elif handoff.get("verification_target"):
+            lines.append(f"核验目标（被核验的此前回答原文）：\n{handoff['verification_target']}")
         lines.append(settings.GENERATE_HANDOFF_RULES)
         return "\n".join(lines) + "\n"
 
@@ -407,20 +471,26 @@ class Pipeline:
 _SENTENCE_SPLIT = re.compile(r"(?<=[。！？\n])")
 # 去掉「文档未写」句后仍有足够正文，视为已回答主问题。
 _POSITIVE_ANSWER_MIN = 40
+_MISSING_EVIDENCE_MARKERS = ("文档未写", "本轮未提供对应证据")
 
 
 def remainder_without_unwritten(text: str) -> str:
-    """去掉含「文档未写」的句子，保留其余主回答。"""
+    """去掉新旧明确缺证据声明，保留其余主回答。"""
     parts = _SENTENCE_SPLIT.split(text or "")
-    return "".join(p for p in parts if "文档未写" not in p).strip()
+    return "".join(p for p in parts if not any(marker in p for marker in _MISSING_EVIDENCE_MARKERS)).strip()
 
 
-def post_check_answer(text: str, c_gen: list[dict], original: str = "") -> dict:
+def post_check_answer(
+    text: str, c_gen: list[dict], original: str = "", *,
+    task_ids: tuple[str, ...] | list[str] = (), evidence_ids: tuple[str, ...] | list[str] = (),
+) -> dict:
     """「文档未写」拒答判定；不改写正文。
-    STEP-Q19（G-E02）：去掉「块外数字附提示后照常交付」，数字越界只给 numbers_ok=False，由证据检查并入 fail。"""
+    本版本停用代码数字守卫；保留内部结果键，None 表示未运行，不表示数字已核验通过。
+    原参数保留兼容，金额、期限、比例及角色关系由模型 Check 核验。
+    """
     t = text or ""
-    nums_ok = numbers_ok(t, c_gen, original)
-    if "文档未写" not in t:
+    nums_ok = None
+    if not any(marker in t for marker in _MISSING_EVIDENCE_MARKERS):
         return {"text": t, "refused": False, "conflict": False, "numbers_ok": nums_ok}
     remainder = remainder_without_unwritten(t)
     # 有生成块且去掉未写声明后仍有主回答：附带一句未写不把整轮标成拒答。

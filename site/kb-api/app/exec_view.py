@@ -50,6 +50,14 @@ def referenced_msg_ids(row: dict) -> set[str]:
     for ref in row.get("history_refs") or []:
         if isinstance(ref, dict) and ref.get("message_id"):
             ids.add(str(ref["message_id"]))
+    facts = row.get('task_check') or {}
+    final = facts.get('final') or {}
+    for requirement in final.get('history_requirements') or []:
+        for ref in (requirement.get('resolution') or {}).get('references') or []:
+            if ref.get('message_id'):
+                ids.add(str(ref['message_id']))
+            if (ref.get('question') or {}).get('message_id'):
+                ids.add(str(ref['question']['message_id']))
     return ids
 
 
@@ -97,11 +105,92 @@ def _route_group(row: dict) -> list[dict]:
     reason = str(router.get("reason") or "")[:80]
     return [
         _item("原始 Route", _show(row, "route")),
-        _item("需要历史", _show(row, "requires_history")),
+        _item("需要历史（初判）", _show(row, "requires_history")),
         _item("置信度", str(router.get("confidence")) if router.get("confidence") is not None else (LEGACY if _legacy(row) else UNKNOWN)),
         _item("原因摘要", reason or (LEGACY if _legacy(row) else "（无）")),
-        _item("任务", "\n".join(lines) if lines else (LEGACY if _legacy(row) else "（无）")),
-    ]
+        _item("任务准备初判", "\n".join(lines) if lines else (LEGACY if _legacy(row) else "（无）")),
+    ] + _task_items(row)
+
+
+_TASK_STATES = {'ready': '就绪', 'needs_history': '缺少历史原文', 'needs_user_input': '需补充条件',
+                'ambiguous': '目标待确认', 'blocked_by_dependency': '依赖未齐', 'out_of_scope': '超出范围',
+                'knowledge_insufficient': '依据不足', 'error': '系统异常'}
+_STAGES = {'settle': '初次复核', 'history_binding': '历史绑定', 'recall': '历史恢复', 'rewrite': '改写复核',
+           'rewrite_history_binding': '改写后历史绑定', 'rewrite_recall': '改写后恢复', 'rewrite_retry': '再次改写',
+           'query_unavailable': 'Query未形成', 'final_binding': '最终边界复核'}
+
+
+def _task_items(row):
+    facts = row.get('task_check')
+    if not isinstance(facts, dict):
+        return [_item('任务核验', LEGACY)]
+    if facts.get('ver') != 'task-check-v1':
+        return [_item('任务核验', '未知协议，不能推定核验通过')]
+    initial, final = facts.get('initial') or {}, facts.get('final')
+    first = '\n'.join(f"{t.get('task_id')} {_TASK_STATES.get(t.get('check'), UNKNOWN)}：{t.get('goal') or ''}"
+                      for t in initial.get('tasks') or [])
+    items = [_item('原始初判', first or '未取得合法任务初判')]
+    changes = []
+    for change in facts.get('changes') or []:
+        states = change.get('facts') or {}
+        changes.append(_STAGES.get(change.get('stage'), str(change.get('stage') or UNKNOWN)) + '：' +
+                       '；'.join(f"{t.get('task_id')} {_TASK_STATES.get(t.get('check'), UNKNOWN)}"
+                                for t in states.get('tasks') or []))
+    items.append(_item('复核变化', '\n'.join(changes) or '无已记录变化'))
+    if not isinstance(final, dict):
+        return items + [_item('最终核验', '未记录最终事实；不能根据初判推定任务已完成')]
+    ids = final.get('effective_task_ids')
+    items.append(_item('最终执行范围', '、'.join(ids) if ids else '无可执行任务' if ids == [] else UNKNOWN))
+    actual = final.get('consumers') or {}
+    items.append(_item('实际消费者范围', '\n'.join(f"{_STAGES.get(k, {'retrieve':'检索','generate':'生成','check':'检查','repair':'修正','conversation':'回看／重述'}.get(k,k))}：{'、'.join(v) or '无'}"
+                                                 for k, v in actual.items()) or '未记录消费者派发'))
+    lines = []
+    for task in final.get('tasks') or []:
+        completed = {'completed': '已完成', 'uncompleted': '未完成', 'previously_delivered': '此前已交付'}.get(task.get('completion'), '完成情况未知')
+        text = f"{completed} {task.get('task_id')} {task.get('mode') or ''}：{task.get('goal') or ''}"
+        text += f"\n核验：{_TASK_STATES.get(task.get('check'), UNKNOWN)}；依赖：{'、'.join(task.get('depends_on') or []) or '无'}；缺口：{'、'.join(task.get('gap_ids') or []) or '无'}"
+        if task.get('reason'):
+            text += '\n原因：' + str(task['reason'])
+        target = task.get('target') or {}
+        if target.get('kind') == 'current_input':
+            text += '\n当前输入核验目标：' + str(target.get('text') or UNKNOWN)
+        elif target.get('kind') in ('history_answer', 'history_clarification'):
+            text += '\n指定旧目标：' + str(target.get('history_requirement_id') or UNKNOWN)
+        if task.get('constraints'):
+            text += '\n表达约束：' + '；'.join(task['constraints'])
+        lines.append(text)
+    items.append(_item('最终任务结果', '\n\n'.join(lines) or '无合法任务结果'))
+    for requirement in final.get('history_requirements') or []:
+        source = requirement.get('source') or {}
+        resolution = requirement.get('resolution') or {}
+        target = requirement.get('target') or {}
+        purpose = {'verification':'核验','deduplicate':'历史去重','continuation':'承接','comparison':'比较','reference':'引用'}.get(requirement.get('purpose'), UNKNOWN)
+        source_name = {'current_input':'当前输入','carry':'承接事实'}.get(source.get('kind'), UNKNOWN)
+        target_name = {'answer':'旧回答','clarification':'旧澄清'}.get(target.get('kind'), UNKNOWN)
+        state_name = {'resolved':'已绑定','partial':'仅原文片段','ambiguous':'多个候选待确认','open':'未绑定'}.get(resolution.get('status'), UNKNOWN)
+        text = f"{requirement.get('requirement_id')} 用途：{purpose}；任务：{'、'.join(requirement.get('task_ids') or [])}\n"
+        text += f"声明来源：{source_name} {source.get('quote') or ''}\n目标：{target_name}；状态：{state_name}"
+        for ref in resolution.get('references') or []:
+            text += f"\n消息 {ref.get('message_id')}\n执行 {ref.get('exec_id')}；回合 {ref.get('round_id')}；版本{ref.get('version_no')}；{'全文' if ref.get('content_scope') == 'full' else '片段'} {ref.get('range') or ''}"
+        if resolution.get('reason'):
+            text += '\n原因：' + str(resolution['reason'])
+        items.append(_item('历史目标与原文范围', text))
+    gaps = final.get('information_gaps') or []
+    items.append(_item('必要缺口', '\n'.join(f"{g.get('gap_id')} {'已解决' if g.get('status') == 'resolved' else '未解决'}，任务 {'、'.join(g.get('task_ids') or [])}：{g.get('clue') or ''}"
+                                           for g in gaps if g.get('required')) or '无已记录必要缺口'))
+    groups = final.get('answer_groups') or []
+    items.append(_item('整体回答约束', '\n'.join(f"{g.get('group_id')} 全部齐备后回答：{'、'.join(g.get('task_ids') or [])}"
+                                               for g in groups) or '无已记录整体组'))
+    if final.get('response_constraint'):
+        items.append(_item('最终表达约束', str(final['response_constraint'])))
+    if final.get('stop_reason'):
+        items.append(_item('任务停止原因', str(final['stop_reason'])))
+    completed = set(final.get('completed_task_ids') or [])
+    valid = set(final.get('effective_task_ids') or [])
+    statuses = final.get('statuses') or {}
+    if not completed <= valid or any(row.get(k) is not None and row[k] != v for k, v in statuses.items()):
+        items.append(_item('事实一致性', '系统记录不一致；不能据此宣称整轮成功'))
+    return items
 
 
 def _recall_group(row: dict) -> list[dict]:
@@ -194,4 +283,5 @@ def build(row: dict) -> dict:
         "legacy": _legacy(row),
         "statuses": [{"key": k, "label": label, "text": _show(row, k)} for k, label in _STATUS_KEYS],
         "groups": [{"id": i, "title": title, "items": items} for i, title, items in groups],
+        "context_message_ids": sorted(referenced_msg_ids(row)),
     }

@@ -25,6 +25,7 @@ from .auth_store import (
     PERM_CHECKBOX,
     RETIRED_PERMS,
     AuditUnavailable,
+    AuthUnavailable,
     AuthStore,
 )
 from .index_tasks import IndexTaskBook
@@ -41,6 +42,13 @@ from .msg_store import DuplicateRequest, MsgStore
 from .migrate import migrate_legacy
 from .memory_index import MemoryIndex, QdrantMemoryVec
 from .memory_tool import MemoryScope, MemoryTool
+from .history_binding import bind_history, selected_carry, bound_history_text
+from .rewrite_scope import apply_rewrite_gaps, effective_query_input
+from .effective_input import make_effective_input, scoped_original
+from .task_facts import TaskFacts
+from .request_ledger import RequestLedger, config_binding
+from .llm_usage import observe_requests
+from .usage_query import summarize_usage, aggregate_usage, test_usage_sources
 from .prompts import router_text
 from .recall import RecallWorkflow, apply_recall, budget_for, recall_gaps, unresolved_reason
 from .test_runs import TestBook, TestError
@@ -93,12 +101,11 @@ from .evidence import (
     EvidenceChecker,
     draft_hash,
     evidence_items,
-    number_issue,
 )
 from .store import VectorStore
 from .util import excerpt, json_loads, uid
 from .diag import DiagLog
-from .overview import HEAT_SCAN_LIMIT, compose as compose_overview, compute_heat
+from .overview import HEAT_SCAN_LIMIT, compose as compose_overview, compute_heat, activity_series
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("kb-api")
@@ -257,7 +264,14 @@ async def auth_guard(request: Request, call_next):
             status_code=403,
         )
     sid = request.cookies.get(settings.AUTH_COOKIE_NAME)
-    account = auth.get_live_account(sid)
+    try:
+        account = auth.get_live_account(sid)
+    except AuthUnavailable:
+        # 匿名健康接口不依赖账号库；其他请求仍关闭访问，但不谎报会话失效。
+        if method == "GET" and path == "/api/kb/health":
+            account = None
+        else:
+            return _auth_unavailable()
     request.state.account = account
     request.state.session_id = sid
     if _is_public(method, path):
@@ -300,26 +314,38 @@ def _deny(status: int, message: str) -> JSONResponse:
 _WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 
-def _host_of(value: str) -> str:
-    raw = (value or "").strip().lower()
-    if not raw:
-        return ""
-    if "://" not in raw:
-        raw = "http://" + raw
-    return (urlsplit(raw).hostname or "").lower()
+def _auth_unavailable(message: str = "登录服务暂不可用，请稍后重试") -> JSONResponse:
+    return JSONResponse({"ok": False, "code": "auth_unavailable", "message": message}, status_code=503)
+
+
+def _origin_of(value: str, referer: bool = False) -> tuple[str, str, int] | None:
+    try:
+        parsed = urlsplit((value or "").strip())
+        scheme = parsed.scheme.lower()
+        if scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            return None
+        if not referer and (parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
+            return None
+        port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
+        if port < 1:
+            return None
+        return scheme, parsed.hostname.lower(), port
+    except ValueError:
+        return None
 
 
 def _csrf_ok(request: Request) -> bool:
-    """写请求校验 Origin（缺省看 Referer）主机名与本站一致；两者都没有时放行（非浏览器调用）。"""
-    source = request.headers.get("origin") or request.headers.get("referer") or ""
+    """完整来源比较；代理终止 HTTPS 时可显式配置公开来源，兼容无来源脚本。"""
+    origin = request.headers.get("origin")
+    source = origin or request.headers.get("referer") or ""
     if not source or source == "null":
         return not source
-    got = _host_of(source)
-    host = _host_of(request.headers.get("host") or "")
-    if got and got == host:
+    got = _origin_of(source, referer=not bool(origin))
+    target = _origin_of(request.url.scheme + "://" + (request.headers.get("host") or ""))
+    if got is not None and got == target:
         return True
-    trusted = {_host_of(x) for x in settings.TRUSTED_ORIGINS}
-    return bool(got) and got in trusted
+    trusted = {_origin_of(x) for x in settings.TRUSTED_ORIGINS}
+    return got is not None and got in trusted
 
 
 def _client_ip(request: Request) -> str:
@@ -347,11 +373,15 @@ def _ops_perm(method: str, path: str) -> str | tuple[str, ...] | None:
     # G-ADM-E06：旧「配置」停用，查看与编辑分离
     if path == "/api/kb/config" and method == "GET":
         return ("配置查看", "Prompt查看")
+    if path.startswith('/api/kb/config/versions/') and method == 'GET':
+        return ('配置查看', 'Prompt查看')
+    if path == '/api/kb/config/release-check' and method == 'GET':
+        return ('配置查看', 'Prompt查看')
     if path == "/api/kb/config" and method == "PUT":
         return ("配置编辑", "Prompt编辑")
     if path in ("/api/kb/config/publish", "/api/kb/config/rollback") and method == "POST":
         return "配置发布"
-    if path in ('/api/kb/config/discard', '/api/kb/config/restore-draft'):
+    if path in ('/api/kb/config/discard', '/api/kb/config/restore-draft', '/api/kb/config/prepare-candidate'):
         return ('配置编辑', 'Prompt编辑')
     if path.startswith('/api/kb/config/ops/'):
         return '配置发布'
@@ -668,11 +698,14 @@ async def auth_login(request: Request):
         return _deny(400, "请求体无效")
     if not isinstance(body, dict):
         return _deny(400, "请求体无效")
-    result = auth.login(
-        str(body.get("username") or ""),
-        str(body.get("password") or ""),
-        _client_ip(request),
-    )
+    try:
+        result = auth.login(
+            str(body.get("username") or ""),
+            str(body.get("password") or ""),
+            _client_ip(request),
+        )
+    except AuthUnavailable:
+        return _auth_unavailable()
     if not result.get("ok"):
         return JSONResponse(
             {"ok": False, "message": result["message"]},
@@ -690,7 +723,10 @@ async def auth_login(request: Request):
 
 @app.post("/api/kb/auth/logout")
 async def auth_logout(request: Request):
-    auth.logout(request.cookies.get(settings.AUTH_COOKIE_NAME))
+    try:
+        auth.logout(request.cookies.get(settings.AUTH_COOKIE_NAME))
+    except AuthUnavailable:
+        return _auth_unavailable("退出未确认，请稍后重试")
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(settings.AUTH_COOKIE_NAME, path="/")
     return resp
@@ -722,15 +758,15 @@ async def auth_password(request: Request):
         return _deny(400, "请求体无效")
     if not isinstance(body, dict):
         return _deny(400, "请求体无效")
-    raw = auth.hydrate_account(auth.repo.get_account(str(account["id"])))
-    if not raw:
-        return _deny(401, "未登录")
-    result = auth.change_password(
-        raw,
-        str(body.get("old_password") or ""),
-        str(body.get("new_password") or ""),
-        _client_ip(request),
-    )
+    try:
+        result = auth.change_password(
+            account,
+            str(body.get("old_password") or ""),
+            str(body.get("new_password") or ""),
+            _client_ip(request),
+        )
+    except AuthUnavailable:
+        return _auth_unavailable("修改密码未确认，请稍后重试")
     if not result.get("ok"):
         return JSONResponse(
             {"ok": False, "message": result["message"]},
@@ -1200,7 +1236,7 @@ def _clear_segment(round_seq: int, bounds: list[int]) -> int:
 
 
 @app.get("/api/kb/admin/conversations/{conv_id}")
-async def admin_conversation_detail(conv_id: str, request: Request):
+async def admin_conversation_detail(conv_id: str, request: Request, cutoff: str = ''):
     """STEP-A05：会话详情，全部只读。按服务端顺序给出各回合与已保存回答版本、清空分界、隐藏与交互状态。
     打开详情不写该用户的消息、L1、Memory 或调试数据，只留一条敏感读取审计。"""
     try:
@@ -1221,6 +1257,17 @@ async def admin_conversation_detail(conv_id: str, request: Request):
     ):
         diag.record("audit_write_fail", "sensitive_read", conv_id=conv_id)
     bounds = [int(c["boundary_seq"]) for c in clears]
+    try:
+        usage_scope = _usage_scope(cutoff=cutoff, conv_id=conv_id)
+    except listing.BadRange as exc:
+        return listing.error(400, exc.message, exc.code)
+    usage_error = None
+    try:
+        usage_rows = logs.usage_rows(**usage_scope)
+    except Exception as exc:
+        log.warning('question usage source unavailable: %s', exc)
+        usage_rows = []
+        usage_error = '实际用量来源暂时无法读取；已保存版本仍可查阅'
     exec_cache: dict[str, dict | None] = {}
 
     def exec_row(eid: str | None) -> dict | None:
@@ -1285,6 +1332,12 @@ async def admin_conversation_detail(conv_id: str, request: Request):
                     refs.append({"msg_id": ref["id"], "round_id": ref["round_id"], "version_no": ref.get("version_no")})
         g["refs_old_versions"] = refs
         g["refs_known"] = isinstance(pairs, list)
+        own = [r for r in usage_rows if r.get('logical_round_id') == g['round_id']
+               and (g['user'] or {}).get('msg_id') and r.get('user_msg_id') == g['user']['msg_id']]
+        g['executions_known'] = bool(own) and not usage_error
+        summary = summarize_usage(own) if g['executions_known'] else None
+        g['actual_usage'] = summary
+        g['executions'] = summary['executions'] if summary else []
         out_rounds.append(g)
     legacy = not rows and bool(_payload_messages(row))
     item = _admin_conv_item(row, {
@@ -1308,6 +1361,10 @@ async def admin_conversation_detail(conv_id: str, request: Request):
             for i, c in enumerate(clears)
         ],
         "rounds": out_rounds,
+        "usage_cutoff": usage_scope['cutoff'],
+        "usage_error": usage_error,
+        "actual_usage": summarize_usage(usage_rows, include_requests=False) if not usage_error else None,
+        "usage_query": dict(domain='prod', conv_id=conv_id, cutoff=usage_scope['cutoff']),
         # A05 旧会话：消息表无记录时只读展示 payload 缓存，并标明不是服务端事实
         "legacy_note": "旧会话，消息待迁移（Q06）；以下为展示缓存，非服务端事实" if legacy else None,
         "payload_messages": [
@@ -1581,7 +1638,7 @@ _OVERVIEW_MAX_DAYS = 92
 
 
 @app.get("/api/kb/admin/overview")
-async def admin_overview(since: str = "", until: str = "", domain: str = "prod"):
+async def admin_overview(since: str = "", until: str = "", domain: str = "prod", cutoff: str = ''):
     """STEP-A15：运行概览。按执行开始时间筛选（默认近 7 天、最长 92 天），SQL 实时聚合、不缓存；
     只返回聚合数字，不含账号与正文。"""
     if domain == "test":
@@ -1589,12 +1646,23 @@ async def admin_overview(since: str = "", until: str = "", domain: str = "prod")
             rng = listing.day_range(since, until, default_days=_OVERVIEW_DEFAULT_DAYS, max_days=_OVERVIEW_MAX_DAYS)
         except listing.BadRange as exc:
             return listing.error(400, exc.message, exc.code)
-        rows = [r for r in test_book.runs.values() if str(r.get('created_at') or '').replace('T', ' ') >= str(rng['start'])
-                and str(r.get('created_at') or '').replace('T', ' ') < str(rng['end'])]
+        try:
+            scope = _usage_scope(since, until, cutoff)
+        except listing.BadRange as exc:
+            return listing.error(400, exc.message, exc.code)
+        scope.update(start=rng['start'],end=rng['end'])
+        try:
+            rows = _test_usage_runs(scope)
+        except Exception:
+            return listing.error(503,'测试用量暂时无法读取','source_unavailable')
+        actual = summarize_usage(test_usage_sources(rows),domain='test')
         statuses = {s: sum(r.get('status') == s for r in rows) for s in ('queued', 'running', 'done', 'failed', 'interrupted')}
         def metric(key, label, value, unit):
             return {'key': key, 'label': label, 'value': value, 'unit': unit, 'source': '独立 test_run 持久记录', 'time_field': 'created_at', 'rule': '仅统计选定时间内已受理的隔离测试，不计生产执行'}
         return {'domain': 'test', 'status': 'recorded', 'range': listing.public_range(rng), 'tz': settings.DISPLAY_TZ,
+                'activity': activity_series(rows,rng['start'],rng['end'],settings.DISPLAY_TZ,domain='test'),
+                'actual_usage': aggregate_usage(actual), 'usage_error':None, 'data_cutoff':scope['cutoff'],
+                'usage_query':dict(domain='test',since=listing.public_range(rng)['since'],until=listing.public_range(rng)['until'],cutoff=scope['cutoff']),
                 'sections': [{'key': 'test', 'label': '隔离测试', 'metrics': [metric('test_runs', '已受理测试', len(rows), '次'),
                              metric('test_status', '执行状态', statuses, '次'), metric('test_calls', '模型/工具调用', sum((r.get('usage') or {}).get('calls', 0) for r in rows), '次'),
                              metric('test_estimated_tokens', '已记录估算 token', sum((r.get('usage') or {}).get('estimated_tokens', 0) for r in rows), '估算 token')]}],
@@ -1606,15 +1674,34 @@ async def admin_overview(since: str = "", until: str = "", domain: str = "prod")
     except listing.BadRange as exc:
         return listing.error(400, exc.message, exc.code)
     try:
+        scope = _usage_scope(since, until, cutoff, conv_id='',logical_round_id='',q='',status='',op_type='',route='',exec_state='')
+    except listing.BadRange as exc:
+        return listing.error(400, exc.message, exc.code)
+    scope.update(start=rng['start'],end=rng['end'])
+    try:
         counts = logs.overview_counts(rng["start"], rng["end"])
         heat = compute_heat(logs.heat_rows(rng["start"], rng["end"], HEAT_SCAN_LIMIT), HEAT_SCAN_LIMIT)
     except Exception as exc:  # noqa: BLE001
         log.warning("admin overview failed: %s", exc)
         return listing.error(503, "运行概览暂时无法读取", "list_unavailable")
+    usage_error = None
+    activity = None
+    try:
+        usage_rows = logs.usage_rows(**scope)
+        actual = aggregate_usage(summarize_usage(usage_rows))
+        activity = activity_series(usage_rows,rng['start'],rng['end'],settings.DISPLAY_TZ)
+    except Exception as exc:
+        log.warning('overview actual usage unavailable: %s',exc)
+        actual = None
+        usage_error = '实际用量来源暂时无法读取，原次数与耗时不代表实际token'
     return {
         "domain": "prod",
         "range": listing.public_range(rng),
-        "data_cutoff": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "data_cutoff": scope['cutoff'],
+        "actual_usage": actual,
+        "activity": activity,
+        "usage_error": usage_error,
+        "usage_query":dict(domain='prod',since=listing.public_range(rng)['since'],until=listing.public_range(rng)['until'],cutoff=scope['cutoff']),
         "stored_tz": "UTC",
         "tz": settings.DISPLAY_TZ,
         "cache": "none",
@@ -2148,6 +2235,8 @@ def _config_view(snap: dict, account: dict | None) -> dict:
             "prompt": can_prompt and auth.has_perm(account, "Prompt编辑"),
         },
         "package_id": snap.get("package_id"),
+        "versions": snap.get('versions') or [],
+        "compatibility": snap.get('compatibility') if can_prompt else None,
         "draft_rev": snap.get("draft_rev") or 0,
         "draft": _filter_writable(snap.get("draft") or {}, can_cfg, can_prompt) if snap.get("draft") else None,
         "fixed_rules": snap.get("fixed_rules") if can_cfg else [],
@@ -2182,6 +2271,59 @@ def _can_review_package(account, data, extra) -> bool:
 @app.get("/api/kb/config")
 async def get_config(request: Request):
     return _config_view(config_store.snapshot(), getattr(request.state, "account", None))
+
+
+@app.get('/api/kb/config/versions/{package_id}')
+async def get_config_version(package_id: str, request: Request):
+    try:
+        detail = config_store.version_detail(package_id)
+    except KeyError:
+        return listing.error(404, '未找到该版本', 'not_found')
+    account = getattr(request.state, 'account', None)
+    can_cfg = auth.has_perm(account, '配置查看')
+    can_prompt = auth.has_perm(account, 'Prompt查看')
+    return {**detail, **{key: _filter_writable(detail[key], can_cfg, can_prompt)
+                        if detail[key] is not None else None for key in ('before', 'after')}}
+
+
+@app.get('/api/kb/config/release-check')
+async def config_release_check(request: Request, rev: int):
+    account = getattr(request.state, 'account', None)
+    if not _can_review_package(account, None, None):
+        return listing.error(403, '需要配置与 Prompt 查看权限', 'forbidden')
+    try:
+        return config_store.release_check(rev)
+    except ConfigConflict as exc:
+        return listing.error(409, str(exc), 'draft_conflict')
+
+
+@app.get('/api/kb/config/test-plan')
+async def config_test_plan(request: Request, rev: int):
+    account, err = _require_debug(request)
+    if err:
+        return err
+    from .config_test_plan import build_plan
+    try:
+        with config_store._lock:
+            cfg = config_store.test_config(require_draft=True, expected_rev=rev)
+            plan = build_plan(test_book, cfg, config_store._package_body())
+        # Viewing the plan is read-only. Only the actor's visible exact-plan
+        # results are restored; stale or other users' results are not exposed.
+        from .test_runs import fingerprint
+        for case in plan['cases']:
+            rows = [r for r in test_book.runs.values()
+                    if (r.get('actor') == str(account['id']) or account.get('is_super'))
+                    and r.get('purpose') == 'config_suite'
+                    and r.get('plan_id') == plan['plan_id'] and r.get('case_id') == case['id']
+                    and r.get('case_version') == case['version'] and not r.get('stale')
+                    and r.get('against_rev') == rev and r.get('config_hash') == fingerprint(cfg)]
+            if rows:
+                visible = test_book.get(rows[-1]['id'])
+                if _test_read_denial(account, visible) is None:
+                    case['latest'] = visible
+        return plan
+    except ConfigConflict as exc:
+        return listing.error(409, str(exc), 'draft_conflict')
 
 
 @app.put("/api/kb/config")
@@ -2281,7 +2423,8 @@ async def rollback_config(request: Request):
     if err:
         return err
     try:
-        result = config_store.rollback(target, str(body.get("op_id") or "").strip() or None)
+        result = config_store.rollback(target, str(body.get("op_id") or "").strip() or None,
+                                       expected_rev=body.get('rev'))
     except KeyError:
         auth.finish_audit(op_id, "failed", error_code="not_found")
         return listing.error(404, "未找到该版本", "not_found")
@@ -2300,6 +2443,7 @@ async def rollback_config(request: Request):
 
 @app.post('/api/kb/config/discard')
 @app.post('/api/kb/config/restore-draft')
+@app.post('/api/kb/config/prepare-candidate')
 async def change_config_draft(request: Request, body: dict):
     account = getattr(request.state, 'account', None)
     # 整包替换/丢弃会同时改变参数和 Prompt，必须具备双方查看与编辑权限。
@@ -2309,10 +2453,13 @@ async def change_config_draft(request: Request, body: dict):
     if err:
         return err
     try:
-        rev = int(body['rev'])
-        if request.url.path.endswith('/discard'):
+        if request.url.path.endswith('/prepare-candidate'):
+            out = config_store.prepare_candidate(body.get('rev'))
+        elif request.url.path.endswith('/discard'):
+            rev = int(body['rev'])
             out = config_store.discard(rev)
         else:
+            rev = int(body['rev'])
             out = config_store.restore_draft(str(body.get('package_id') or ''), rev)
     except ConfigConflict as exc:
         auth.finish_audit(op_id, 'failed', error_code='draft_conflict')
@@ -2357,6 +2504,16 @@ async def start_test_run(request: Request):
         body = {}
     if not isinstance(body, dict):
         body = {}
+    preview = body.get('purpose') == 'config_preview'
+    suite = body.get('purpose') == 'config_suite'
+    if body.get('purpose') not in (None, 'debug', 'config_preview', 'config_suite'):
+        return listing.error(400, '未知测试用途', 'test_rejected')
+    if not suite and 'plan_id' in body:
+        return listing.error(400, '方案指纹仅用于固定配置测试', 'test_rejected')
+    if preview:
+        if set(body) - {'purpose', 'input', 'rev'}:
+            return listing.error(400, '配置试问只接受问题和草稿修订号', 'test_rejected')
+        body = dict(body, mode='chain', real_knowledge=True)
     if body.get('exec_id'):
         if not auth.has_perm(account, '问答明细'):
             return listing.error(403, '带入执行消息需要问答明细权限', 'forbidden')
@@ -2375,12 +2532,27 @@ async def start_test_run(request: Request):
         return listing.error(403, '带入会话原文需要对话审计权限', 'forbidden')
     if body.get('real_knowledge') and not (auth.has_perm(account, '知识问答') or auth.has_perm(account, '知识源查看')):
         return listing.error(403, '真实知识调用需要知识读取权限', 'forbidden')
-    cfg = config_store.test_config()
+    fixed_case = None
+    try:
+        with config_store._lock:
+            cfg = config_store.test_config(require_draft=preview or suite, expected_rev=body.get('rev'))
+            if suite:
+                if set(body) != {'purpose', 'rev', 'plan_id', 'case_id'}:
+                    return listing.error(400, '固定测试只接受方案、用例和草稿修订号', 'test_rejected')
+                from .config_test_plan import build_plan
+                plan = build_plan(test_book, cfg, config_store._package_body())
+                if body['plan_id'] != plan['plan_id']:
+                    return listing.error(409, '测试方案已变化，请重新加载', 'draft_conflict')
+                fixed_case = next((c for c in plan['cases'] if c['id'] == body['case_id']), None)
+                if fixed_case is None:
+                    return listing.error(400, '该用例不属于当前固定测试方案', 'test_rejected')
+    except ConfigConflict as exc:
+        return listing.error(409, str(exc), 'draft_conflict')
     op_id, err = _hr_begin(request, account, 'test_start', 'test_run', 'new')
     if err:
         return err
     try:
-        row = test_book.start(body, str(account["id"]), cfg)
+        row = test_book.start(body, str(account["id"]), cfg, fixed_case=fixed_case)
         auth.finish_audit(op_id, 'success', detail={'test_run_id': row['id']})
         return JSONResponse(row, status_code=202)
     except TestError as exc:
@@ -2417,6 +2589,32 @@ async def list_test_runs(request: Request, cursor: str = '', page_size: str = ''
     return listing.envelope([test_book.get(r['id']) for r in rows], next_cursor=nxt, has_more=more, time_field='created_at')
 
 
+def _test_usage_runs(scope):
+    def stamp(row):return str(row.get('created_at') or '').replace('T',' ')
+    return [test_book.get(r['id']) for r in test_book.runs.values() if stamp(r)<scope['cutoff']
+            and (not scope.get('start') or stamp(r)>=str(scope['start']))
+            and (not scope.get('end') or stamp(r)<str(scope['end']))]
+
+
+@app.get('/api/kb/admin/test-runs/usage')
+async def test_usage_query(request: Request,since: str='',until: str='',cutoff: str='',domain: str='test'):
+    account,err = _require_debug(request)
+    if err:return err
+    if domain!='test':return listing.error(400,'测试用量入口只读取测试域','invalid_request')
+    try:
+        scope = _usage_scope(since,until,cutoff)
+    except listing.BadRange as exc:return listing.error(400,exc.message,exc.code)
+    try:
+        rows = _test_usage_runs(scope)
+    except Exception:
+        return listing.error(503,'测试用量暂时无法读取','source_unavailable')
+    if any(_test_read_denial(account,r) for r in rows):
+        return listing.error(403,'原统计范围包含无权测试，不能按相同范围下钻','forbidden')
+    return dict(summarize_usage(test_usage_sources(rows),domain='test'),
+                query=dict(domain='test',since=since,until=until,cutoff=scope['cutoff']),
+                data_cutoff=scope['cutoff'],tz=settings.DISPLAY_TZ,stored_tz='UTC')
+
+
 @app.get('/api/kb/admin/test-cases')
 async def list_test_cases(request: Request):
     account, err = _require_debug(request)
@@ -2436,7 +2634,22 @@ async def get_test_run(run_id: str, request: Request):
     denied = _test_read_denial(account, row)
     if denied:
         return denied
-    return row
+    return dict(row,actual_usage=summarize_usage(test_usage_sources([row]),domain='test'),
+                view=build_exec_view(row['execution_facts']) if row.get('execution_facts') else None)
+
+
+@app.post('/api/kb/admin/test-runs/{run_id}/cancel')
+async def cancel_test_run(run_id: str, request: Request):
+    account,err = _require_debug(request)
+    if err:return err
+    row = test_book.get(run_id)
+    denied = _test_read_denial(account,row)
+    if denied:return denied
+    op_id,err = _hr_begin(request,account,'test_cancel','test_run',run_id)
+    if err:return err
+    requested = test_book.cancel(run_id)
+    auth.finish_audit(op_id,'success',detail={'cancel_requested':requested})
+    return {'ok':True,'cancel_requested':requested,'test_run_id':run_id}
 
 
 def _test_read_denial(account, row):
@@ -2841,9 +3054,55 @@ async def list_rounds(
     )
 
 
+def _usage_scope(since='', until='', cutoff='', **filters):
+    now = datetime.utcnow()
+    if cutoff:
+        from datetime import timezone
+        try:
+            stamp = datetime.fromisoformat(cutoff.replace('Z', '+00:00'))
+            if stamp.tzinfo is not None: stamp = stamp.astimezone(timezone.utc).replace(tzinfo=None)
+        except ValueError:
+            raise listing.BadRange('invalid_request', '用量截止时间无效')
+        if stamp > now:
+            raise listing.BadRange('invalid_request', '用量截止时间不能晚于当前时间')
+    else: stamp = now
+    args = dict(filters, cutoff=stamp.strftime('%Y-%m-%d %H:%M:%S.%f')[:-3])
+    if since or until:
+        rng = listing.day_range(since, until, default_days=_OVERVIEW_DEFAULT_DAYS, max_days=_OVERVIEW_MAX_DAYS)
+        args.update(start=rng['start'], end=rng['end'])
+    return args
+
+
+@app.get('/api/kb/rounds/usage')
+async def actual_usage_query(since: str='', until: str='', cutoff: str='', conv_id: str='', logical_round_id: str='',
+                             q: str='', status: str='', op_type: str='', route: str='', exec_state: str='', domain: str='prod'):
+    # The rounds permission is checked anew by the existing middleware, including drilldown reads.
+    if domain != 'prod':
+        return listing.error(400, '生产用量查询不读取测试域，请使用隔离测试入口', 'invalid_request')
+    try:
+        scope = _usage_scope(since, until, cutoff, conv_id=conv_id, logical_round_id=logical_round_id,
+                             q=q, status=status, op_type=op_type, route=route, exec_state=exec_state)
+        rows = logs.usage_rows(**scope)
+    except listing.BadRange as exc:
+        return listing.error(400, exc.message, exc.code)
+    except Exception as exc:
+        log.warning('actual usage read failed: %s', exc)
+        return listing.error(503, '实际用量暂时无法读取', 'source_unavailable')
+    query = dict(domain=domain, since=since, until=until, cutoff=scope['cutoff'], conv_id=conv_id,
+                 logical_round_id=logical_round_id, q=q, status=status, op_type=op_type, route=route, exec_state=exec_state)
+    return dict(summarize_usage(rows), scope=scope, query=query, data_cutoff=scope['cutoff'], stored_tz='UTC', tz=settings.DISPLAY_TZ,
+                time_field='created_at（执行开始时间）', source='qa_rounds.llm_requests')
+
+
 @app.get("/api/kb/rounds/{round_id}")
 async def get_round(round_id: str, request: Request):
-    row = logs.get_round(round_id)
+    try:
+        row = logs.get_round(round_id)
+        if not row and logs.last_error:
+            return listing.error(503, '执行记录暂时无法读取', 'source_unavailable')
+        if row and row.get('conv_id') and convs.is_purged(row['conv_id']): row = None
+    except Exception:
+        return listing.error(503, '执行记录暂时无法读取', 'source_unavailable')
     if not row:
         return JSONResponse({"message": "未找到该轮"}, status_code=404)
     # 敏感正文读取：尽力留痕，失败不影响返回
@@ -2856,6 +3115,7 @@ async def get_round(round_id: str, request: Request):
         diag.record("audit_write_fail", "sensitive_read", exec_id=round_id)
     shown = _attach_username(row, "user_id")
     shown["view"] = build_exec_view(row)
+    shown["actual_usage"] = summarize_usage([row])
     return shown
 
 
@@ -2863,9 +3123,13 @@ async def get_round(round_id: str, request: Request):
 async def round_context_message(round_id: str, msg_id: str):
     """STEP-A07（T73）：展开本执行快照指向的历史正文。权限是「对话审计」，不是「问答明细」。"""
     row = logs.get_round(round_id)
+    if not row and logs.last_error:
+        return listing.error(503, '执行记录暂时无法读取', 'source_unavailable')
     if not row or msg_id not in referenced_msg_ids(row):
         return listing.error(404, "没有这条历史正文", "message_not_found")
     try:
+        if row.get('conv_id') and convs.is_purged(row['conv_id']):
+            return listing.error(404, '没有这条历史正文', 'message_not_found')
         found = msgs.get_by_ids(str(row.get("conv_id") or ""), [msg_id])
     except Exception as exc:  # noqa: BLE001
         log.warning("exec context lookup failed: %s", exc)
@@ -2977,7 +3241,6 @@ _PENDING_REPLIES: dict[str, dict] = {}
 _DELIVERED_STATUS = {"success", "refuse", "empty"}
 
 
-_AVOID_REPEAT_RE = re.compile(r"(不要|不|别|避免|勿)\s*重复")
 RECOVERED_HEAD = "已恢复的此前对话原文（服务端按本对话有效范围读取；只用于理解指代与约束，不是知识证据）："
 
 
@@ -2990,36 +3253,66 @@ def _generate_handoff(
     l1_turns: list[dict], requires_history: bool, ready_tasks: list[dict], settled: dict, rw: dict,
     time_base: str | None, recovered: str = "",
 ) -> tuple[dict, str | None]:
-    """STEP-Q18：组装 Generate 需要实际收到的历史回答、核验目标与时间；返回 (handoff, 合同缺口说明)。
-    历史只在相关时提供：需要历史、要求不重复、或核验旧回答。"""
-    constraint_text = " ".join(
-        [str(rw.get("response_constraint") or ""), str(settled.get("response_constraint") or "")]
-        + [c for t in ready_tasks for c in t.get("constraints") or []]
-    )
-    avoid_repeat = bool(_AVOID_REPEAT_RE.search(constraint_text))
-    verify = any(t.get("mode") == "核验" for t in ready_tasks)
-    history: list[str] = []
-    if requires_history or avoid_repeat or verify:
-        history = [
-            f"[回合{i}] User: {t.get('user') or ''}\nAssistant: {t.get('assistant') or ''}"
-            for i, t in enumerate(l1_turns or [], 1)
-        ]
-    if recovered:
-        # STEP-Q16：L1 之外恢复的原文带来源一并交接；与 L1 分开标注
-        history = history + [f"{RECOVERED_HEAD}\n{recovered}"]
-    target = (l1_turns[-1].get("assistant") or None) if (verify and l1_turns) else None
+    """CHK-06：只消费已确认用途、目标及绑定事实，不扫描表达词或选择最近回答。"""
+    active = {t["task_id"] for t in ready_tasks}
+    requirements = {h["requirement_id"]: h for h in settled.get("history_requirements") or []
+                    if set(h["task_ids"]) & active}
+    history, refs_by_requirement = [], {}
     gap = None
-    if avoid_repeat and not history:
-        gap = "此前回答原文（要求不重复）"
-    elif verify and not target:
-        gap = "被核验的此前回答原文"
-    handoff = {
-        "time_text": local_time_text(time_base),
-        "history": history,
-        "verification_target": target,
-        "avoid_repeat": avoid_repeat,
-        "verify": verify,
-    }
+    for hid, requirement in requirements.items():
+        resolution = requirement.get("resolution") or {}
+        references = resolution.get("references") or []
+        if resolution.get("status") != "resolved" or not references:
+            if requirement["required"]:
+                gap = "对应指定目标的历史原文及实际身份"
+            continue
+        target = requirement["target"]
+        valid = []
+        for ref in references:
+            if any(target.get(key) is not None and target[key] != ref.get(key)
+                   for key in ("message_id", "exec_id", "round_id", "version_no")):
+                gap = "符合指定消息／执行／版本的历史原文"
+                continue
+            if (not ref.get("text") or not ref.get("message_id") or not ref.get("exec_id")
+                    or not ref.get("round_id") or not ref.get("version_no")
+                    or requirement.get("required_scope", "full") == "full" and ref.get("content_scope") != "full"):
+                gap = "具备可靠身份及必要范围的历史原文"
+                continue
+            valid.append(ref)
+            question = ref.get("question") or {}
+            source = f"message_id={ref['message_id']}，exec_id={ref['exec_id']}，round_id={ref['round_id']}，版本={ref['version_no']}，范围={ref['content_scope']} {ref.get('range')}"
+            history.append(f"【确认历史来源 {source}】\nUser: {question.get('text') or ''}\nAssistant: {ref['text']}")
+        refs_by_requirement[hid] = valid
+    targets = []
+    for task in ready_tasks:
+        target = task.get("target") or {}
+        kind = target.get("kind")
+        if task.get("mode") == "核验":
+            if kind == "current_input" and target.get("text"):
+                targets.append({"task_id": task["task_id"], "kind": kind, "text": target["text"], "reference": None})
+            elif kind in ("history_answer", "history_clarification"):
+                references = refs_by_requirement.get(target.get("history_requirement_id")) or []
+                if len(references) != 1:
+                    gap = "当前核验任务指定的旧原文"
+                else:
+                    targets.append({"task_id": task["task_id"], "kind": kind, "text": target.get("text") or references[0]["text"],
+                                    "reference": references[0]})
+            else:
+                gap = "已确认类别及原文的核验目标"
+    for hid, requirement in requirements.items():
+        if requirement["purpose"] == "verification":
+            for tid in requirement["task_ids"]:
+                if tid not in active or any(t["task_id"] == tid for t in targets):
+                    continue
+                references = refs_by_requirement.get(hid) or []
+                if len(references) == 1:
+                    targets.append({"task_id": tid, "kind": "history_" + requirement["target"]["kind"],
+                                    "text": references[0]["text"], "reference": references[0]})
+    dedup = [h for h in requirements.values() if h["purpose"] == "deduplicate"]
+    handoff = {"time_text": local_time_text(time_base), "history": list(dict.fromkeys(history)),
+               "verification_targets": targets, "verification_target": targets[0]["text"] if len(targets) == 1 else None,
+               "avoid_repeat": bool(dedup and all(refs_by_requirement.get(h["requirement_id"]) for h in dedup)),
+               "verify": bool(targets)}
     return handoff, gap
 
 
@@ -3105,12 +3398,19 @@ def _close_timed_out(run: dict) -> dict | None:
             log.warning("timeout notice save failed: %s", exc)
             msg_save = "failed"
     if run.get("log_ok"):
-        logs.update_round(exec_id, {
+        timeout_fields = {
             "status": "gen_fail", "exec_state": "failed", "error_type": "exec_timeout",
             "text_integrity": "empty", "msg_save": msg_save, "runtime_save": "saved",
             "assistant_msg_id": msg_id,
             "finished_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-        })
+        }
+        if run.get('usage_ledger'):
+            timeout_fields['llm_requests'] = run['usage_ledger'].snapshot()
+        if run.get('task_facts'):
+            timeout_fields['task_check'] = run['task_facts'].finish({
+                'exec_state': 'failed', 'check_status': 'not_run', 'msg_save': msg_save, 'runtime_save': 'saved',
+            }, 'exec_timeout', False)
+        logs.update_round(exec_id, timeout_fields)
     process = run.get("process")
     if process:
         process.finish("failed", "处理超时，本轮未完成")
@@ -3167,6 +3467,23 @@ async def _ask_events(request: Request, body: dict) -> AsyncIterator[bytes]:
 
 
 async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | None = None) -> AsyncIterator[bytes]:
+    holder = {}
+    deps = dict(runtime or {}, _usage_holder=holder)
+    def observed(record):
+        ledger = holder.get('ledger')
+        if ledger: ledger.record(record)
+    source = _ask_flow_impl(request, body, run, deps)
+    with observe_requests(observed):
+        try:
+            async for chunk in source:
+                yield chunk
+        finally:
+            await source.aclose()
+            ledger = holder.get('ledger')
+            if ledger: ledger.abort('execution_stopped_before_terminal')
+
+
+async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict | None = None) -> AsyncIterator[bytes]:
     # 同版编排器可注入独立测试载体；每次调用有独立依赖，不切换任何生产全局对象。
     deps = runtime or {}
     convs = deps.get('convs', globals()['convs'])
@@ -3204,6 +3521,7 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
     client_request_id = str(body.get("client_request_id") or "").strip()[:64] or None
     # STEP-Q08：刷新指向的逻辑回合；未带时按旧客户端刷新处理（不写消息、不出新版本）
     target_round_id = (str(body.get("logical_round_id") or "").strip()[:64] or None) if op_type == "refresh" else None
+    binding = config_binding(accepted)
     log_ok = logs.insert_running({
         "round_id": round_id,
         "conv_id": conv_id,
@@ -3221,11 +3539,19 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
         "msg_save": "pending",
         "runtime_save": "partial",
         "config_package_id": accepted.get("_package_id"),
+        "config_binding": binding,
     })
+    usage_ledger = RequestLedger(round_id, conv_id, logs, lambda: convs.is_purged(conv_id), binding,
+                                 domain=deps.get('usage_domain', 'production'), enabled=log_ok)
+    deps['_usage_holder']['ledger'] = usage_ledger
+    run['usage_ledger'] = usage_ledger
+    usage_ledger.save()
     run["log_ok"] = log_ok
     run["op_type"] = op_type
     process = AnswerProcess(round_id)
     run["process"] = process
+    task_facts = TaskFacts()
+    run['task_facts'] = task_facts
 
     def emit(event: str, data: dict) -> str:
         changed = process.observe(event, data)
@@ -3260,6 +3586,15 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
     call_usage: dict = {k: 0 for k in (
         "router", "task_prep", "rewrite", "smalltalk", "clarify", "generate", "check", "repair", "recall", "memory",
     )}
+    usage_initial_ids = []
+    def usage_step(kind, task_ids=None):
+        if task_ids is None:
+            task_ids = cfg.get('_task_ids') or (usage_initial_ids if kind in ('clarify', 'restate') else [])
+        usage_ledger.step(kind, task_ids, preparation=kind in ('router', 'task_prep'))
+    def track_tasks(stage, value):
+        task_facts.observe(stage, value)
+        if log_ok and not convs.is_purged(conv_id):
+            logs.update_round(round_id, {'task_check': task_facts.record()})
     # STEP-Q16：本执行共享的追溯预算（次数、步数、并行、历史 tokens、截止前预留），只建一次
     # 停用历史恢复或预算空白时，这一轮不查找更早对话；当前 L1 仍按原样组装
     recall_budget = budget_for(accepted, deadline)
@@ -3370,6 +3705,10 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
             # STEP-A15：终态时间与终态同句写入，供执行耗时统计
             "finished_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
         })
+        payload['llm_requests'] = usage_ledger.finish(error_type or state)
+        payload['config_binding'] = binding
+        payload['config_package_id'] = binding.get('package_id')
+        payload['task_check'] = task_facts.finish(dict(statuses, runtime_save='saved'), error_type, exec_info['used_knowledge_rag'])
         if log_ok:
             # 这句失败时库里仍是 insert 时的 partial，上报也如实给 partial
             statuses["runtime_save"] = "saved" if logs.update_round(round_id, payload) else "partial"
@@ -3489,6 +3828,8 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
             return
         if user_row is not None:
             run["user_row"] = user_row
+            usage_ledger.identity(user_row["round_id"], user_row["id"])
+            usage_ledger.save()
             if log_ok:
                 logs.update_round(round_id, {
                     "logical_round_id": user_row["round_id"],
@@ -3560,6 +3901,7 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
 
     renew()
     yield emit("stage", {"stage": "route", "round_id": round_id}).encode("utf-8")
+    usage_step("router")
     call_usage["router"] += 1
     try:
         routed = await router.route(original, l1_turns, cfg, carry=carry_prompt)
@@ -3590,10 +3932,12 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
                 text = pick_reply(enabled_texts(accepted, "scope"))
             elif route == "smalltalk":
                 yield emit("stage", {"stage": "smalltalk", "round_id": round_id}).encode("utf-8")
+                usage_step("smalltalk")
                 call_usage["smalltalk"] += 1
                 text = await smalltalk_reply(models, original, l1_turns, cfg)
             else:
                 yield emit("stage", {"stage": "clarify", "round_id": round_id}).encode("utf-8")
+                usage_step("clarify")
                 call_usage["clarify"] += 1
                 text = await clarify(models, original, l1_turns, cfg, "router_unclear", time_base)
         except BranchError as exc:
@@ -3625,11 +3969,18 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
     # STEP-Q13：knowledge_query / conversation_task 先做最小任务准备；失败为执行异常，不降级为单任务、不重试
     renew()
     yield emit("stage", {"stage": "task_prep", "round_id": round_id}).encode("utf-8")
+    usage_step("task_prep")
     call_usage["task_prep"] += 1
+    task_facts.begin(routed)
     try:
         prep = await task_preparer.prepare(
             original, l1_turns, route, bool(routed.get("requires_history")), cfg, carry_prompt,
         )
+        task_facts.begin(routed, prep)
+        usage_initial_ids = [t["task_id"] for t in prep["tasks"]]
+        usage_ledger.bind_tasks(usage_initial_ids)
+        settled = settle(prep)
+        track_tasks('settle', settled)
     except TaskPrepError as exc:
         if log_ok:
             logs.update_round(round_id, {"task_prep": prep_record(None, carry, exc)})
@@ -3643,7 +3994,6 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
             **ids(),
         }).encode("utf-8")
         return
-    settled = settle(prep)
     yield emit("process", dict(settled, kind="tasks")).encode("utf-8")
     if log_ok:
         logs.update_round(round_id, {"task_prep": prep_record(settled, carry)})
@@ -3655,11 +4005,35 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
     recall_result: dict | None = None
     if user_row is not None:
         scope = MemoryScope(str(session_uid or ""), conv_id, int(user_row["seq"]), user_row["round_id"], time_base)
+    loaded_history_ids = [str(t["assistant_msg_id"]) for t in l1_turns if t.get("assistant_msg_id")]
+    loaded_history_limits = {str(t["assistant_msg_id"]): len(t.get("assistant") or "")
+                             for t in l1_turns if t.get("assistant_msg_id")}
+    if carry:
+        loaded_history_ids.extend(str(v["message_id"]) for v in carry.get("version_options") or [] if v.get("message_id"))
+        loaded_history_limits.update({str(v["message_id"]): len(v.get("reply") or "")
+                                      for v in carry.get("version_options") or [] if v.get("message_id")})
+        if carry.get("from_message_id"):
+            loaded_history_ids.append(str(carry["from_message_id"]))
+            loaded_history_limits[str(carry["from_message_id"])] = len(carry.get("reply") or "")
+    history_unavailable = None
+    if not recall_budget.enabled:
+        history_unavailable = ("历史恢复已关闭，本轮未继续读取历史原文" if accepted.get("history_recovery") is False
+                               else "查找历史预算未配置，本轮无法继续读取指定历史原文；暂不支持查找更早历史")
+    settled = bind_history(settled, _memory_tool(), scope, loaded_history_ids, logs.get_round,
+                           loaded_limits=loaded_history_limits, unavailable_reason=history_unavailable)
+    track_tasks('history_binding', settled)
+    recovered_text = bound_history_text(settled)
+    if user_row is not None:
+        carry = selected_carry(settled, carry, msgs.effective_messages(conv_id), int(user_row["seq"]), logs.get_round)
 
+    recall_usage_ids = []
     def count_call(kind: str) -> None:
+        if kind == "recall": usage_step(kind, recall_usage_ids)
         call_usage[kind] = call_usage.get(kind, 0) + 1
 
     async def run_recall(gaps: list[dict], seed: list[dict] | None = None) -> dict:
+        nonlocal recall_usage_ids
+        recall_usage_ids = list(dict.fromkeys(tid for g in gaps for tid in g.get("task_ids") or []))
         result = await recall_workflow.run(
             original, l1_turns, gaps, _memory_tool(), scope, recall_budget, on_call=count_call, seed=seed, cfg=cfg,
         )
@@ -3676,8 +4050,10 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
         renew()
         yield emit("stage", {"stage": "recall", "round_id": round_id}).encode("utf-8")
         recall_result = await run_recall(hist_gaps)
-        settled = apply_recall(prep, hist_gaps, recall_result, settle)
-        recovered_text = recall_result["recovered_text"]
+        settled = apply_recall(settled, hist_gaps, recall_result, settle)
+        settled = bind_history(settled, _memory_tool(), scope, loaded_history_ids, logs.get_round, recall_result, loaded_history_limits)
+        track_tasks('recall', settled)
+        recovered_text = bound_history_text(settled) if settled.get("history_requirements") else recall_result["recovered_text"]
 
     # 没有可执行任务：澄清 / 如实说明未完成 / 越界话术；都不检索，也不检查知识索引
     if settled["outcome"] != "run":
@@ -3686,6 +4062,7 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
             if settled["outcome"] == "clarify":
                 yield emit("stage", {"stage": "clarify", "round_id": round_id}).encode("utf-8")
                 first = next(t for t in settled["tasks"] if t["check"] in ("needs_user_input", "ambiguous"))
+                usage_step("clarify")
                 call_usage["clarify"] += 1
                 text = await clarify(
                     models, original, l1_turns, cfg, f"task_{first['check']}", time_base,
@@ -3721,9 +4098,11 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
         }).encode("utf-8")
         return
     # 就绪任务合并跑一次现有知识链路；任务说明经本请求的 cfg 交给 Rewrite / Generate
-    ready_tasks = [t for t in settled["tasks"] if t["check"] == "ready"]
+    ready_tasks = [t for t in settled["tasks"] if t.get("will_execute", t["check"] == "ready")]
     cfg = dict(cfg, _task_brief=_brief_with_history(task_brief(settled), recovered_text),
                _task_ids=[t["task_id"] for t in ready_tasks])
+    effective = make_effective_input(settled, original)
+    cfg = dict(cfg, _effective_input=effective, _original_question=original, _task_brief=effective["task_brief"])
     partial_tasks = settled["partial"]
 
     # STEP-Q20：conversation_task 且就绪任务全是回看/重述 → 返回已保存原文或只做表达变换，不调用 Knowledge RAG、
@@ -3754,6 +4133,7 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
                         target_ids = [r for rids in picked["resolved"].values() for r in rids]
                     elif picked["stop_reason"] == "needs_clarification":
                         yield emit("stage", {"stage": "clarify", "round_id": round_id}).encode("utf-8")
+                        usage_step("clarify")
                         call_usage["clarify"] += 1
                         text = await clarify(
                             models, original, l1_turns, cfg, "history_ambiguous", time_base,
@@ -3767,7 +4147,9 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
                     views = tool.round_views(scope, target_ids)
                     answers = restate_source(views)
                     if answers:
+                        usage_step("restate")
                         call_usage["restate"] = call_usage.get("restate", 0) + 1
+                        task_facts.consume('conversation', effective['task_ids'])
                         text = await conv_restate(models, original, answers, cfg)
                         refs = restate_refs(conv_id, views)
             else:
@@ -3785,6 +4167,7 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
                         target_ids = [r for rids in picked["resolved"].values() for r in rids]
                     elif picked["stop_reason"] == "needs_clarification":
                         yield emit("stage", {"stage": "clarify", "round_id": round_id}).encode("utf-8")
+                        usage_step("clarify")
                         call_usage["clarify"] += 1
                         text = await clarify(
                             models, original, l1_turns, cfg, "history_ambiguous", time_base,
@@ -3800,10 +4183,12 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
                         versions = tool.versions(scope, views[-1]["round_id"])
                         chosen = pick_versions(original, versions)
                         if chosen:
+                            task_facts.consume('conversation', effective['task_ids'])
                             text, refs = replay_versions(conv_id, views[-1], chosen, versions)
                         else:
                             why = "没有找到所说的那个回答版本"
                     elif views:
+                        task_facts.consume('conversation', effective['task_ids'])
                         text, refs = replay(conv_id, views)
         except (RestateError, BranchError) as exc:
             code = exc.code
@@ -3854,9 +4239,13 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
 
     renew()
     yield emit("stage", {"stage": "rewrite", "round_id": round_id}).encode("utf-8")
+    usage_step("rewrite")
     call_usage["rewrite"] += 1
+    task_facts.consume('rewrite', cfg['_task_ids'])
     try:
-        rw = await pipeline.rewrite(original, history, cfg)
+        rw = await pipeline.rewrite(scoped_original(original, cfg), history, cfg)
+        rewrite_settled = apply_rewrite_gaps(settled, rw, original, carry_prompt)
+        track_tasks('rewrite', rewrite_settled)
     except RewriteInvalid as exc:
         # STEP-Q17：输出不合 Schema 按改写失败处理，只记截断原文，不猜 Query
         if log_ok:
@@ -3909,76 +4298,86 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
             "named_feature_ids": rw["named_feature_ids"],
         }
         if "status" in rw:
-            fields["rewrite"] = {
-                "valid": True,
-                "status": rw_status,
-                "response_constraint": rw.get("response_constraint") or "",
-                "missing_context": rw.get("missing_context") or [],
-                "confidence": rw.get("confidence"),
-                "extra_keys": rw.get("extra_keys") or [],
-                "prompt_ver": rw.get("prompt_ver"),
-            }
+            # Preserve the parsed schema and task scope for exact release evidence.
+            fields["rewrite"] = dict(rw, valid=True)
         logs.update_round(round_id, fields)
     yield emit("rewrite", rw).encode("utf-8")
 
-    # STEP-Q16（AT-03）：改写只缺历史对象时，在同一执行、同一预算内进入恢复；找齐后按恢复原文再改写一次
-    # （这次往返计入共享步数，不重跑 Router、不新建执行）。缺用户条件仍直接澄清。
-    missing0 = rw.get("missing_context") or [] if rw_status == "needs_context" else []
-    if (missing0 and scope is not None and recall_budget.enabled
-            and all(m["type"] == "history_object" for m in missing0)):
-        goals0 = {t["task_id"]: t["goal"] for t in settled["tasks"]}
-        gaps0 = [
-            {"gap_id": f"R{i}", "task_ids": [m["task_id"]], "goal": goals0.get(m["task_id"], original),
-             "clue": m["clue"], "depends_on": []}
-            for i, m in enumerate(missing0, 1)
-        ]
-        renew()
-        yield emit("stage", {"stage": "recall", "round_id": round_id}).encode("utf-8")
-        recall_result = await run_recall(gaps0)
-        if (recall_result["stop_reason"] == "ready" and recall_result["recovered_text"]
-                and recall_budget.take_step()):
-            recovered_text = "\n\n".join(x for x in (recovered_text, recall_result["recovered_text"]) if x)
-            cfg = dict(cfg, _task_brief=_brief_with_history(task_brief(settled), recovered_text))
+    # CHK-05：局部缺口按原任务关联复核；范围缩减或语境变化允许同预算的一次再改写。
+    if rw_status == "needs_context":
+        previous_scope = set(settled.get("execute_task_ids") or [])
+        previous_context = bound_history_text(settled)
+        settled = bind_history(rewrite_settled, _memory_tool(), scope, loaded_history_ids, logs.get_round,
+                               loaded_limits=loaded_history_limits, unavailable_reason=history_unavailable)
+        track_tasks('rewrite_history_binding', settled)
+        gaps0 = recall_gaps(settled)
+        if gaps0 and scope is not None and recall_budget.enabled:
+            renew()
+            yield emit("stage", {"stage": "recall", "round_id": round_id}).encode("utf-8")
+            recall_result = await run_recall(gaps0)
+            settled = apply_recall(settled, gaps0, recall_result, settle)
+            settled = bind_history(settled, _memory_tool(), scope, loaded_history_ids, logs.get_round,
+                                   recall_result, loaded_history_limits)
+            track_tasks('rewrite_recall', settled)
+        recovered_text = bound_history_text(settled)
+        current_scope = set(settled.get("execute_task_ids") or [])
+        changed = previous_scope != current_scope or previous_context != recovered_text
+        retry_allowed = bool(current_scope and changed and call_usage["rewrite"] < 2 and recall_budget.take_step())
+        if retry_allowed:
+            narrowed = make_effective_input(settled, original)
+            cfg = dict(cfg, _task_ids=list(settled["execute_task_ids"]), _original_question=original,
+                       _effective_input=narrowed, _task_brief=narrowed["task_brief"])
             if log_ok:
-                # 再改写这次往返已计入共享步数，Runtime 里的预算用量同步到最新
-                logs.update_round(round_id, {"recall": dict(recall_record(recall_result),
-                                                            budget=recall_budget.snapshot())})
+                logs.update_round(round_id, {"recall": dict(recall_record(recall_result), budget=recall_budget.snapshot())
+                                             if recall_result else {"budget": recall_budget.snapshot()}})
             renew()
             yield emit("stage", {"stage": "rewrite", "round_id": round_id}).encode("utf-8")
+            usage_step("rewrite")
             call_usage["rewrite"] += 1
+            task_facts.consume('rewrite', cfg['_task_ids'])
             try:
-                rw2 = await pipeline.rewrite(original, history, cfg)
-            except Exception as exc:  # noqa: BLE001
-                # 再改写失败：保持原 needs_context 出口如实说明，不猜 Query
-                log.warning("rewrite after recall failed: %s", exc)
-                diag.record("model_error", "rewrite:after_recall", conv_id=conv_id, exec_id=round_id)
-                rw2 = None
-            if rw2 is not None:
-                rw = rw2
+                rw = await pipeline.rewrite(effective_query_input(settled), history, cfg)
+                settled = apply_rewrite_gaps(settled, rw, original, carry_prompt)
+                track_tasks('rewrite_retry', settled)
                 rw_status = rw.get("status") or "ready"
-                if log_ok:
-                    logs.update_round(round_id, {
-                        "rewrite_query": rw["rewrite_query"],
-                        "same_topic": 1 if rw["same_topic"] else 0,
-                        "named_feature_ids": rw["named_feature_ids"],
-                        "rewrite": {
-                            "valid": True, "status": rw_status, "after_recall": True,
-                            "response_constraint": rw.get("response_constraint") or "",
-                            "missing_context": rw.get("missing_context") or [],
-                            "confidence": rw.get("confidence"), "extra_keys": rw.get("extra_keys") or [],
-                            "prompt_ver": rw.get("prompt_ver"),
-                        },
-                    })
-                yield emit("rewrite", rw).encode("utf-8")
+            except Exception as exc:  # Same system-error boundary as the first Rewrite; never reinterpret a failed request as a user gap.
+                diag.record("model_error", f"rewrite:second:{getattr(exc, 'code', type(exc).__name__)}", conv_id=conv_id, exec_id=round_id)
+                code = "missing_key" if isinstance(exc, ModelError) and exc.code == "missing_key" else "rewrite_fail"
+                message = exc.message if code == "missing_key" else "再次改写失败，本轮未检索、未生成。可重试。"
+                await finish("rewrite_fail", reply=message, completeness="error_notice", error_type=code)
+                yield emit("error", {"type": code, "message": message, "round_id": round_id, "log_written": log_ok, **ids()}).encode("utf-8")
+                return
+            rw["response_constraint"] = settled["response_constraint"]
+            if log_ok:
+                logs.update_round(round_id, {"rewrite_query": rw["rewrite_query"], "same_topic": int(rw["same_topic"]),
+                    "named_feature_ids": rw["named_feature_ids"], "rewrite": dict(rw, valid=True,
+                    after_recall=bool(recall_result), after_scope_change=True)})
+            yield emit("rewrite", rw).encode("utf-8")
+        if rw_status == "needs_context":
+            reason = ("未形成有效Query，已达到本轮再次改写上限，未执行" if call_usage["rewrite"] >= 2
+                      else "未形成有效Query，再改写预算／截止限制或范围与语境无有效变化，未执行")
+            for task in settled["tasks"]:
+                if task.get("will_execute"):
+                    task["query_blocked_reason"] = reason
+            settled = settle(settled)
+            track_tasks('query_unavailable', settled)
+        ready_tasks = [t for t in settled["tasks"] if t.get("will_execute")]
+        partial_tasks = settled["partial"]
+        cfg = dict(cfg, _task_ids=[t["task_id"] for t in ready_tasks],
+                   _task_brief=_brief_with_history(task_brief(settled), recovered_text))
+    else:
+        settled = rewrite_settled
+        rw["response_constraint"] = settled["response_constraint"]
 
     # STEP-Q17：needs_context 本轮不检索、不重跑 Router；Q16 恢复后仍缺时在这里如实收口
     if rw_status == "needs_context":
         goals = {t["task_id"]: t["goal"] for t in settled["tasks"]}
         missing = rw.get("missing_context") or []
         renew()
-        if any(m["type"] == "user_condition" for m in missing):
+        if any(t["check"] in ("needs_user_input", "ambiguous") for t in settled["tasks"]):
             yield emit("stage", {"stage": "clarify", "round_id": round_id}).encode("utf-8")
-            pending = "\n".join(f"- {goals.get(m['task_id'], original)}：{m['clue']}" for m in missing)
+            pending = pending_text(settled)
+            usage_step("clarify")
             call_usage["clarify"] += 1
             try:
                 text = await clarify(
@@ -3996,21 +4395,12 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
                     **ids(),
                 }).encode("utf-8")
                 return
+            deferred = [f"- {t['goal']}：{t['query_blocked_reason']}" for t in settled["tasks"] if t.get("query_blocked_reason")]
+            if deferred:
+                text += "\n\n以下未执行：\n" + "\n".join(deferred)
             biz = "clarify"
         else:
-            if recall_result is None:
-                why = HISTORY_UNSUPPORTED
-            elif recall_result["stop_reason"] == "ready":
-                why = "已查阅此前对话，但仍不足以确定所指内容"
-            else:
-                why = unresolved_reason(recall_result)
-            lines = ["本轮未能完成："]
-            for m in missing:
-                lines.append(f"- {goals.get(m['task_id'], original)}：{why}（缺：{m['clue']}）")
-            others = [t["goal"] for t in ready_tasks if t["task_id"] not in {m["task_id"] for m in missing}]
-            if others:
-                lines.append("同一轮的其他问题本轮也未执行，补充上述内容后可一并处理：" + "；".join(others))
-            text, biz = "\n".join(lines), "missing_context"
+            text, biz = unfinished_text(settled), "missing_context"
         await finish("success", {"answer": text, "c_gen": []}, reply=text, biz_result=biz)
         yield emit("done", {
             "status": "success",
@@ -4023,10 +4413,20 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
         }).encode("utf-8")
         return
 
-    # STEP-Q18：Generate 交接与合同校验。要求「不重复」或核验旧回答时必须带上对应历史原文，缺了不当正常通过
+    # CHK-06：最终历史边界及原Query覆盖不能被已发生的对象变化绕过。
+    previous_scope = set(cfg.get("_task_ids") or [])
+    previous_history = bound_history_text(settled)
+    settled = bind_history(settled, _memory_tool(), scope, loaded_history_ids, logs.get_round,
+                           recall_result, loaded_history_limits, history_unavailable)
+    track_tasks('final_binding', settled)
+    ready_tasks = [t for t in settled["tasks"] if t.get("will_execute")]
+    scope_changed = (previous_scope != {t["task_id"] for t in ready_tasks}
+                     or previous_history != bound_history_text(settled))
     handoff, contract_gap = _generate_handoff(
         l1_turns, bool(routed.get("requires_history")), ready_tasks, settled, rw, time_base, recovered_text,
     )
+    if scope_changed:
+        contract_gap = "与已生成Query一致且仍可读的历史目标／执行范围，当前范围已发生变化"
     if contract_gap:
         message = f"缺少{contract_gap}，无法按要求作答，本轮未检索、未生成。可重试。"
         await finish("gen_fail", reply=message, completeness="error_notice", error_type="generate_contract_fail")
@@ -4038,13 +4438,17 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
             **ids(),
         }).encode("utf-8")
         return
-    cfg = dict(cfg, _handoff=handoff)
+    effective = make_effective_input(settled, original, handoff)
+    cfg = dict(cfg, _handoff=handoff, _effective_input=effective, _original_question=original,
+               _task_ids=effective["task_ids"], _task_brief=effective["task_brief"])
+    partial_tasks = settled["partial"]
 
     renew()
     yield emit("stage", {"stage": "retrieve"}).encode("utf-8")
     exec_info["used_knowledge_rag"] = True
+    task_facts.consume('retrieve', effective['task_ids'])
     try:
-        retrieved = await pipeline.retrieve(original, rw["rewrite_query"], rw["named_feature_ids"], cfg)
+        retrieved = await pipeline.retrieve(effective["text"], rw["rewrite_query"], rw["named_feature_ids"], cfg)
     except ModelError as exc:
         kind = "missing_key" if exc.code == "missing_key" else (
             "index_not_ready" if "qdrant" in exc.message.lower() else "retrieve_fail"
@@ -4133,7 +4537,7 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
         })
 
     if not c_gen:
-        msg = "文档未写。重排后 0 块，系统拒答。"
+        msg = "本轮未提供对应证据。重排后没有可用知识块，无法据此回答。"
         await finish("empty", {"answer": msg, "c_gen": []}, reply=msg)
         yield emit("refuse", {"text": msg, "c_gen": [], "status": "empty"}).encode("utf-8")
         yield emit("done", {
@@ -4148,15 +4552,19 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
     named_ids = rw["named_feature_ids"]
     present = {b.get("feature_id") for b in c_gen}
     knowledge_partial = len(named_ids) >= 2 and any(fid not in present for fid in named_ids)
+    cfg = dict(cfg, _named_feature_ids=list(named_ids),
+               _missing_named_feature_ids=[fid for fid in named_ids if fid not in present] if knowledge_partial else [])
 
     gen_fail_msg = "生成失败。半段正文已丢弃，不展示完整回答。"
     renew()
     yield emit("stage", {"stage": "generate"}).encode("utf-8")
     acc = []
+    usage_step("generate")
     call_usage["generate"] += 1
     try:
         # STEP-Q10：客户端断开不再终止生成（RQ-09）；执行在后台按原预算跑完并保存
-        async for part in pipeline.stream_answer(original, rw, c_gen, cfg):
+        task_facts.consume('generate', effective['task_ids'])
+        async for part in pipeline.stream_answer(effective["text"], rw, c_gen, cfg):
             acc.append(part)
             yield emit("token", {"text": part}).encode("utf-8")
     except ModelError as exc:
@@ -4203,12 +4611,11 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
     }
 
     async def run_check(text: str) -> dict:
+        usage_step("check")
         call_usage["check"] += 1
-        got = await evidence_checker.check(original, brief, rw["rewrite_query"], constraint, text, evidence, cfg)
-        # 旧数字规则并入：数字不在证据中即为一条问题
-        extra = number_issue(text, c_gen, original)
-        if extra:
-            got = dict(got, check_status="fail", issues=[*got["issues"], extra])
+        task_facts.consume('check', effective['task_ids'])
+        got = await evidence_checker.check(effective["text"], brief, rw["rewrite_query"], constraint, text, evidence, cfg)
+        # 本版本按用户决定停用代码数字守卫；实质数字错误仍由模型 Check 核验。
         process.observe("process", {"kind": "check", "check_status": got["check_status"],
                                      "issue_count": len(got["issues"]), "conflict": got["conflict"]})
         check_rec["rounds"].append({
@@ -4229,11 +4636,13 @@ async def _ask_flow(request: Request, body: dict, run: dict, runtime: dict | Non
         elif check_rec["repair_count"] == 0 and deadline - time.monotonic() >= REPAIR_MIN_REMAINING_SEC:
             # 修正派发即占用这次机会；不重跑 Router、不查历史、不追加检索
             check_rec["repair_count"] = 1
+            usage_step("repair")
             call_usage["repair"] += 1
             renew()
             yield emit("stage", {"stage": "repair", "round_id": round_id}).encode("utf-8")
+            task_facts.consume('repair', effective['task_ids'])
             repaired = await evidence_checker.repair(
-                original, brief, rw["rewrite_query"], constraint, draft, verdict["issues"], evidence, cfg,
+                effective["text"], brief, rw["rewrite_query"], constraint, draft, verdict["issues"], evidence, cfg,
             )
             yield emit("stage", {"stage": "check"}).encode("utf-8")
             verdict = await run_check(repaired)

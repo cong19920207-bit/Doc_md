@@ -23,6 +23,10 @@ from .recall import RecallWorkflow, budget_for
 from .router import ConversationRouter
 from .tasks import TaskPreparer
 from .util import uid
+from .llm_usage import observe_requests
+from .request_ledger import RequestLedger, config_binding
+from .task_facts import TaskFacts
+from .tasks import settle
 
 
 class BoundedModels:
@@ -63,15 +67,21 @@ class BoundedModels:
 
 
 class TestLogs:
-    def __init__(self):
+    def __init__(self, changed=None):
         self.rows = {}
+        self.changed = changed
+
+    def notify(self, rid):
+        if self.changed: self.changed(deepcopy(self.rows[rid]))
 
     def insert_running(self, row):
         self.rows[row['round_id']] = deepcopy(row)
+        self.notify(row['round_id'])
         return True
 
     def update_round(self, rid, fields):
         self.rows[rid].update(deepcopy(fields))
+        self.notify(rid)
         return True
 
     def get_round(self, rid):
@@ -135,11 +145,54 @@ class IsolatedVectors:
 
 
 async def execute(row, actual_models, production_store, ask_flow):
+    context = {}
+    persist = row.get('_persist_facts')
+    def changed(facts):
+        context['facts'] = deepcopy(facts)
+        model = context.get('models')
+        if persist:
+            persist({'execution_facts': facts, 'usage': {
+                'calls': model.calls if model else 0,
+                'estimated_tokens': model.tokens if model else 0, 'actual_tokens': None}})
+    context['logs'] = TestLogs(changed)
+    def observed(record):
+        ledger = context.get('ledger')
+        if ledger: ledger.record(record)
+    try:
+        with observe_requests(observed):
+            result = await _execute(row, actual_models, production_store, ask_flow, context)
+        result['execution_facts'] = deepcopy(context.get('facts') or {})
+        return result
+    except BaseException:
+        ledger = context.get('ledger')
+        if ledger: ledger.abort('test_execution_interrupted')
+        facts = context.get('facts')
+        if facts:
+            context['logs'].update_round(facts['round_id'], {'exec_state': 'interrupted', 'runtime_save': 'partial'})
+        raise
+
+
+async def _execute(row, actual_models, production_store, ask_flow, context):
     cfg = deepcopy(row['config'])
     models = BoundedModels(actual_models, cfg['test_budget'])
+    context['models'] = models
     msgs = MsgStore(MemoryMsgRepo())
     convs = ConvStore(MemoryConvRepo())
     cid = convs.create(row['actor'], {'title': '隔离测试'})['id']
+    logs = context['logs']; rid = uid('texec')
+    binding = config_binding(cfg)
+    logs.insert_running({'round_id':rid, 'conv_id':cid, 'schema_ver':'test-execution-v1',
+                         'config_binding':binding, 'config_package_id':cfg.get('_package_id'),
+                         'logical_round_id':row['id'], 'user_msg_id':row['id']+':input',
+                         'exec_state':'running'})
+    ledger = None
+    if row['mode'] == 'slot':
+        ledger = RequestLedger(rid,cid,logs,lambda:False,binding,domain='test')
+        context['ledger'] = ledger
+        ledger.identity(row['id'],row['id']+':input')
+        ledger.step({'rewriter':'rewrite'}.get(row['slot'],row['slot']),[],
+                    preparation=row['slot'] in ('router','task_prep'))
+        ledger.save()
     copied = deepcopy(row['snapshot'].get('messages') or [])
     for message in copied:
         message['conv_id'] = cid
@@ -164,16 +217,14 @@ async def execute(row, actual_models, production_store, ask_flow):
     route, result, output, events, error = None, None, '', [], None
     try:
         if row['mode'] == 'chain':
-            logs = TestLogs()
             runtime = {'config': cfg, 'convs': convs, 'msgs': msgs, 'logs': logs, 'models': models,
                        'router': ConversationRouter(models), 'task_preparer': TaskPreparer(models),
                        'evidence_checker': checker, 'recall_workflow': RecallWorkflow(models),
                        'pipeline': pipe, 'diag': TestDiagnostics(), 'pending_replies': {}, 'memory_tool': lambda: tool,
-                       'time_base': row.get('time_base')}
+                       'time_base': row.get('time_base'), 'usage_domain':'test'}
             if not row.get('real_knowledge'):
                 runtime.update(health=lambda: {'qdrant_ready': True, 'index_ready': True}, fail_type=lambda _: None)
             request = SimpleNamespace(state=SimpleNamespace(account={'id': row['actor']}))
-            rid = uid('texec')
             run = {}
             async for raw in ask_flow(request, {'query': original, 'conversation_id': cid, 'round_id': rid}, run, runtime):
                 lines = raw.decode('utf-8').splitlines()
@@ -199,7 +250,14 @@ async def execute(row, actual_models, production_store, ask_flow):
                 route = result['route']
             elif slot == 'task_prep':
                 result = await TaskPreparer(models).prepare(original, turns, 'knowledge_query', bool(turns), cfg)
+                ledger.bind_tasks([t['task_id'] for t in result['tasks']])
+                facts = TaskFacts(); facts.begin({'route':'knowledge_query','requires_history':bool(turns)},result)
+                facts.observe('settle',settle(result))
+                logs.update_round(rid,{'task_prep':result,'task_check':facts.record()})
             elif slot == 'rewriter':
+                # A standalone role test still supplies an explicit current scope.
+                cfg['_task_ids'] = ['T1']
+                ledger.current['task_ids'] = ['T1']
                 result = await pipe.rewrite(original, as_history(l1), cfg)
             elif slot == 'check':
                 from .evidence import evidence_items
@@ -225,6 +283,9 @@ async def execute(row, actual_models, production_store, ask_flow):
         output = getattr(exc, 'raw', '') or ''
         schema_ok, biz, refused = False, None, None
         result = {'error': error, 'detail': str(exc)[:500]}
+    if ledger:
+        logs.update_round(rid,{'llm_requests':ledger.finish('test_failed' if error else 'test_completed'),
+                              'exec_state':'failed' if error else 'completed', 'runtime_save':'saved'})
     return {'output': output, 'result': result, 'events': events, 'rendered': models.rendered,
             'covered_slots': ([row['slot']] if row['mode'] == 'slot' else
                               ['chain', 'router'] + ([{'ack': 'ack_pool', 'out_of_scope': 'scope_pool'}[route]] if not error and route in ('ack', 'out_of_scope') else []) +

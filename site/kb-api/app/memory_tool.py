@@ -230,6 +230,7 @@ class MemoryTool:
         text = str(row.get("content") or "")
         view = {
             "message_id": row["id"], "role": row["role"], "version_no": row.get("version_no"),
+            "exec_id": row.get("exec_id"), "round_id": row.get("round_id"),
             "is_current": bool(row.get("is_current", 1)), "seq": int(row["seq"]),
             "time": local_text(row.get("created_at")), "time_reliable": row.get("source") != MIGRATED_LIMITED,
             "source": row.get("source") or "live", "total_chars": len(text),
@@ -420,6 +421,13 @@ class MemoryTool:
             if not rid or rid not in groups:
                 items.append({"gap_id": gap_id, "status": "rejected", "rounds": []})
                 continue
+            if req.get("version_no") is not None:
+                matches = [m for m in groups[rid] if m["role"] == "assistant"
+                           and m.get("version_no") == req["version_no"] and (not mid or m["id"] == mid)]
+                if len(matches) != 1:
+                    items.append({"gap_id": gap_id, "status": "rejected", "rounds": []})
+                    continue
+                mid = matches[0]["id"]
             direction = req.get("direction") or "self"
             count = max(1, min(MAX_READ_ROUNDS, int(req.get("count") or 1)))
             pos = order.index(rid)

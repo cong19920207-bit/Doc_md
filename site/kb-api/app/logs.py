@@ -33,14 +33,14 @@ STATUS_ENUMS: dict[str, set[str]] = {
 }
 STATUS_KEYS = tuple(STATUS_ENUMS)
 RUNTIME_TEXT_FIELDS = (
-    "logical_round_id", "op_type", "user_msg_id", "assistant_msg_id", "error_type", "client_request_id",
+    "logical_round_id", "op_type", "user_msg_id", "assistant_msg_id", "error_type", "client_request_id", "config_package_id",
 )
 # JSON 列：snapshot（Q05/Q08 快照）、pending_reply（Q09 补写承载）、router（Q11 分类记录）、task_prep（Q13 任务集）、
 # rewrite（Q17 改写记录）、call_usage（Q17 本执行模型调用计数，后端维护、不归零）、evidence_check（Q19 检查与修正）、
 # recall（Q16 追溯：逐缺口状态、来源标识、停止原因、预算用量；不存原文）、history_refs（Q20 回看/重述的历史引用）
 RUNTIME_JSON_FIELDS = (
     "snapshot", "pending_reply", "router", "task_prep", "rewrite", "call_usage", "evidence_check", "recall",
-    "history_refs", "answer_process",
+    "history_refs", "answer_process", "task_check", "config_binding", "llm_requests",
 )
 
 # 已有数据卷补列；新库由 init.sql 建列
@@ -72,6 +72,10 @@ RUNTIME_COLUMNS = (
     ("recall", "JSON NULL"),
     ("history_refs", "JSON NULL"),
     ("answer_process", "JSON NULL"),
+    ("task_check", "JSON NULL"),
+    ("config_package_id", "VARCHAR(64) NULL"),
+    ("config_binding", "JSON NULL"),
+    ("llm_requests", "JSON NULL"),
 )
 RUNTIME_INDEXES = (
     ("idx_qa_rounds_conv_req", "CREATE INDEX idx_qa_rounds_conv_req ON qa_rounds (conv_id, client_request_id)"),
@@ -170,7 +174,7 @@ class LogStore:
         )
         # 新列另起一句 UPDATE：老库尚未补列时不影响旧日志写入
         runtime = sanitize_runtime_fields({
-            k: row[k] for k in (*STATUS_KEYS, *RUNTIME_TEXT_FIELDS, "schema_ver") if k in row
+            k: row[k] for k in (*STATUS_KEYS, *RUNTIME_TEXT_FIELDS, *RUNTIME_JSON_FIELDS, "schema_ver") if k in row
         })
         try:
             with self._conn() as conn:
@@ -324,6 +328,7 @@ class LogStore:
                 with conn.cursor() as cur:
                     cur.execute("SELECT * FROM qa_rounds WHERE round_id=%s", (round_id,))
                     row = cur.fetchone()
+            self.last_error = None
             return self._decode(row) if row else None
         except Exception as exc:  # noqa: BLE001
             self.last_error = str(exc)
@@ -485,6 +490,39 @@ class LogStore:
                 rows = cur.fetchall() or []
         items = [self._decode(r) for r in rows]
         return items[:size], len(items) > size
+
+    def usage_rows(self, *, cutoff, start=None, end=None, conv_id='', logical_round_id='', q='',
+                   status='', op_type='', route='', exec_state='') -> list[dict]:
+        """All source executions in the exact usage scope, including failures without a saved version.
+        Purged sources stay unreadable even when physical cleanup is still pending.
+        Errors propagate; an unavailable source cannot become an empty successful query.
+        """
+        columns = ('round_id','conv_id','created_at','schema_ver','logical_round_id','user_msg_id',
+                   'assistant_msg_id','exec_state','msg_save','runtime_save','llm_requests','config_binding',
+                   'config_package_id','call_usage','status','op_type','route')
+        sql = ('SELECT '+', '.join('q.'+k for k in columns)+' FROM qa_rounds q WHERE q.created_at<%s '
+               'AND NOT EXISTS (SELECT 1 FROM kb_conversations c WHERE c.id=q.conv_id AND c.purged_at IS NOT NULL)')
+        args = [cutoff]
+        for col,val in (('conv_id',conv_id),('logical_round_id',logical_round_id),('status',status),
+                        ('op_type',op_type),('route',route),('exec_state',exec_state)):
+            if val:
+                sql += ' AND q.'+col+'=%s'
+                args.append(val)
+        if start:
+            sql += ' AND q.created_at>=%s'
+            args.append(start)
+        if end:
+            sql += ' AND q.created_at<%s'
+            args.append(end)
+        if q:
+            sql += ' AND q.original_query LIKE %s'
+            args.append('%'+q+'%')
+        sql += ' ORDER BY q.created_at DESC,q.round_id DESC'
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql,args)
+                rows=cur.fetchall() or []
+        return [self._decode(r) for r in rows]
 
     def overview_counts(self, start: Any, end: Any) -> dict:
         """STEP-A15：按执行开始时间 [start, end) 用 SQL 聚合概览计数。查询失败直接抛出。

@@ -94,6 +94,8 @@ def _merge_extra(raw: dict | None) -> dict:
         base["prompts"] = dict(raw["prompts"])
     if isinstance(raw.get('test_budget'), dict):
         base['test_budget'] = dict(raw['test_budget'])
+    if 'protocol_bundle' in raw:
+        base['protocol_bundle'] = deepcopy(raw['protocol_bundle'])
     return base
 
 
@@ -206,13 +208,16 @@ def _check_publishable(extra: dict) -> None:
 
 
 def _public_extra(extra: dict) -> dict:
-    return {
+    out = {
         "history_recovery": extra.get("history_recovery", True),
         "recall_budget": extra.get("recall_budget"),
         "pools": resolve_pools(extra),
         "prompts": dict(extra.get("prompts") or {}),
         "test_budget": deepcopy(extra.get('test_budget')),
     }
+    if 'protocol_bundle' in extra:
+        out['protocol_bundle'] = deepcopy(extra['protocol_bundle'])
+    return out
 
 
 class ConfigStore:
@@ -379,6 +384,23 @@ class ConfigStore:
                 prompts = dict(prev.get("prompts") or {})
                 prompts.update(body["prompts"])
                 prev["prompts"] = prompts
+                # Editing text invalidates an older declaration. Server creates
+                # a new identity only for a supported structural template.
+                prev.pop('protocol_bundle', None)
+            from .prompt_compatibility import compatibility_error, protocol_bundle, freeze_candidate
+            candidate = {**draft, **_public_extra(prev)}
+            if 'protocol_bundle' in body:
+                candidate['protocol_bundle'] = deepcopy(body['protocol_bundle'])
+                problem = compatibility_error(candidate)
+                if problem:
+                    raise ValueError(problem)
+                prev['protocol_bundle'] = deepcopy(body['protocol_bundle'])
+            elif compatibility_error(candidate) is None:
+                prev['protocol_bundle'] = protocol_bundle(candidate)
+            if compatibility_error({**draft, **_public_extra(prev)}) is None:
+                frozen = freeze_candidate({**draft, **_public_extra(prev)})
+                prev['prompts'] = frozen['prompts']
+                prev['protocol_bundle'] = frozen['protocol_bundle']
             self.draft = draft
             self.draft_extra = prev
             self.draft_rev += 1
@@ -399,12 +421,55 @@ class ConfigStore:
             body["_package_id"] = self.package_id
             return body
 
-    def test_config(self) -> dict:
+    def test_config(self, *, require_draft: bool = False, expected_rev=None) -> dict:
         with self._lock:
+            if require_draft:
+                if self.draft is None:
+                    raise ConfigConflict('暂无待测试修改，请先保存草稿')
+                if type(expected_rev) is not int or expected_rev != self.draft_rev:
+                    raise ConfigConflict('草稿修订已变化，请重新查看后测试')
             body = deepcopy(self.draft or self._published_writable())
             body.update(_public_extra(self.draft_extra if self.draft_extra is not None else self.extra))
             body.update(_package_id=self.package_id, draft_rev=self.draft_rev)
             return body
+
+    def _compatibility(self) -> dict | None:
+        if self.draft is None:
+            return None
+        from .prompt_compatibility import compatibility_error, AFFECTED
+        from .prompts import slot_map, slot_text
+        body = self.test_config()
+        problem = compatibility_error(body)
+        missing = [slot for slot in AFFECTED if slot_map()[slot]['text']() not in slot_text(slot, body)]
+        return {'ok': problem is None, 'message': problem, 'slots': missing}
+
+    def prepare_candidate(self, expected_rev: int) -> dict:
+        """显式保留原文并补齐协议；只更新唯一草稿，新修订必须重新测试。"""
+        with self._lock:
+            source = self.test_config(require_draft=True, expected_rev=expected_rev)
+            from .prompt_compatibility import build_candidate, compatibility_error
+            if compatibility_error(source) is None:
+                return self.snapshot()
+            candidate = build_candidate(source)
+            # 只提交正文与声明，参数/话术/预算直接留在原草稿，不重新归一化。
+            return self.save_draft({'prompts': candidate['prompts'],
+                                    'protocol_bundle': candidate['protocol_bundle']}, expected_rev)
+
+    def release_check(self, expected_rev: int) -> dict:
+        """提前运行原发布条件；不分配操作号、不发布，提交时仍重新校验。"""
+        with self._lock:
+            from .prompt_compatibility import compatibility_error, freeze_candidate
+            source = self.test_config(require_draft=True, expected_rev=expected_rev)
+            problem, warnings = compatibility_error(source), []
+            try:
+                if self._incompatible(source):
+                    problem = '这份草稿不兼容，不能发布'
+                _check_publishable(self.draft_extra if self.draft_extra is not None else self.extra)
+            except ValueError as exc:
+                problem = str(exc)
+            if not problem and self.release_gate:
+                problem, warnings = self.release_gate(self.draft_rev, freeze_candidate(source), self._package_body())
+            return {'rev': self.draft_rev, 'ready': not bool(problem), 'message': problem, 'warnings': warnings}
 
     @staticmethod
     def _incompatible(data: dict) -> bool:
@@ -418,6 +483,8 @@ class ConfigStore:
                 *, operation: str = 'publish', target: str | None = None) -> dict:
         """原子切换到草稿。同一操作号再点一次不重复切换。修订对不上则拒绝。"""
         with self._lock:
+            if self.release_gate and (not isinstance(expected_rev, int) or isinstance(expected_rev, bool)):
+                raise ConfigConflict('需要已审阅的精确整数草稿修订号')
             if op_id and op_id in self.publish_ops:
                 done = self.publish_ops[op_id]
                 if (done.get('operation', 'publish') != operation or done.get('target') != target
@@ -432,6 +499,14 @@ class ConfigStore:
                 raise ValueError("这份草稿不兼容，不能发布")
             extra = deepcopy(self.draft_extra if self.draft_extra is not None else self.extra)
             _check_publishable(extra)
+            from .prompt_compatibility import compatibility_error, freeze_candidate
+            candidate = {**deepcopy(self.draft), **_public_extra(extra)}
+            problem = compatibility_error(candidate)
+            if problem:
+                raise ValueError(problem)
+            frozen = freeze_candidate(candidate)
+            extra['prompts'] = frozen['prompts']
+            extra['protocol_bundle'] = frozen['protocol_bundle']
             warnings: list[str] = []
             if self.release_gate:
                 candidate = deepcopy(self.draft)
@@ -463,12 +538,15 @@ class ConfigStore:
             self._commit(before)
             return result
 
-    def rollback(self, package_id: str, op_id: str | None = None) -> dict:
+    def rollback(self, package_id: str, op_id: str | None = None, *, expected_rev: int | None = None) -> dict:
         """回退是一次新发布。不兼容的历史包直接拒绝，不改当前包。"""
         with self._lock:
+            if self.release_gate and (not isinstance(expected_rev, int) or isinstance(expected_rev, bool)):
+                raise ConfigConflict('需要已审阅且通过测试的精确整数草稿修订号')
             if op_id and op_id in self.publish_ops:
                 done = self.publish_ops[op_id]
-                if done.get('operation') != 'rollback' or done.get('target') != package_id:
+                if (done.get('operation') != 'rollback' or done.get('target') != package_id
+                        or (expected_rev is not None and done.get('source_rev') != int(expected_rev))):
                     raise ConfigConflict('操作号已用于其他发布内容')
                 return dict(done)
             found = next((x for x in self.history if x.get("id") == package_id), None)
@@ -477,6 +555,17 @@ class ConfigStore:
                 raise KeyError("未找到该版本")
             if self._incompatible(data):
                 raise ValueError("该历史版本不兼容，不能回退")
+            if self.release_gate:
+                if expected_rev is None or int(expected_rev) != self.draft_rev:
+                    raise ConfigConflict('需要已审阅且通过测试的草稿修订号')
+                from .prompt_compatibility import freeze_candidate
+                target = self._apply(data, {})
+                target.update(_public_extra(_merge_extra(deepcopy(data))))
+                if not self.draft or freeze_candidate(target) != freeze_candidate({
+                        **self.draft, **_public_extra(self.draft_extra if self.draft_extra is not None else self.extra)}):
+                    raise ValueError('请先将目标历史包恢复为草稿并完成该修订的关键测试')
+                return self.publish(expected_rev, op_id, '回退到 ' + package_id,
+                                    operation='rollback', target=package_id)
             before = self._state()
             self.draft = self._apply(data, {})
             self.draft_extra = _merge_extra(deepcopy(data))
@@ -492,6 +581,41 @@ class ConfigStore:
         with self._lock:
             return self._snapshot()
 
+    def _versions(self) -> list[dict]:
+        # 旧 history 保存的是「旧包 -> next_id」，reason 属于 next_id。
+        # 只读投影，不重写历史快照；回退仍是一次新发布，因此编号只追加。
+        ids = list(dict.fromkeys([x['id'] for x in self.history if x.get('id')] + [self.package_id]))
+        incoming = {x['next_id']: x for x in self.history if x.get('next_id')}
+        numbers = {package_id: i + 1 for i, package_id in enumerate(ids)}
+        versions = []
+        for package_id in reversed(ids):
+            transition = incoming.get(package_id, {})
+            previous_id = transition.get('id')
+            versions.append({
+                'id': package_id, 'number': numbers[package_id],
+                'previous_id': previous_id, 'previous_number': numbers.get(previous_id),
+                'initial': package_id == ids[0],
+                'status': 'current' if package_id == self.package_id else 'historical',
+                'reason': transition.get('reason') or None,
+            })
+        return versions
+
+    def version_detail(self, package_id: str) -> dict:
+        with self._lock:
+            version = next((x for x in self._versions() if x['id'] == package_id), None)
+            if version is None:
+                raise KeyError('未找到该版本')
+
+            def body(key):
+                if key is None:
+                    return None
+                if key == self.package_id:
+                    return self._package_body()
+                row = next((x for x in self.history if x.get('id') == key), {})
+                return row.get('data') if isinstance(row.get('data'), dict) else self.packages.get(key)
+
+            return deepcopy({'version': version, 'before': body(version['previous_id']), 'after': body(package_id)})
+
     def _snapshot(self) -> dict:
         dash = "已配置" if settings.DASHSCOPE_API_KEY else "未配置"
         deep = "已配置" if settings.DEEPSEEK_API_KEY else "未配置"
@@ -502,6 +626,8 @@ class ConfigStore:
             "draft_rev": self.draft_rev,
             "published": self._package_body(),
             "history": deepcopy(self.history),
+            "versions": self._versions(),
+            "compatibility": self._compatibility(),
             "readonly": {
                 "embedding 型号": settings.EMBED_MODEL,
                 "embedding 维度": settings.EMBED_DIM,

@@ -283,9 +283,20 @@
     window.location.replace("/login/?next=" + encodeURIComponent(next || "/feature-interaction/"));
   }
 
+  async function sessionFetch(url, options) {
+    const epoch = state.sessionEpoch;
+    const res = await fetch(url, options);
+    if (res.status === 401 && epoch === state.sessionEpoch) {
+      invalidateSession();
+      state.me = null;
+      goLogin();
+    }
+    return res;
+  }
+
   function syncLoginWall() {
     if (!state.me) {
-      goLogin();
+      refreshMe();
       return;
     }
     renderAccount();
@@ -301,16 +312,15 @@
   async function refreshMe() {
     const epoch = state.sessionEpoch;
     try {
-      const res = await fetch(API + "/auth/me", { credentials: "same-origin" });
-      const me = res.ok ? await res.json() : null;
+      const res = await sessionFetch(API + "/auth/me", { credentials: "same-origin" });
+      if (res.status === 401) return;
+      if (!res.ok) throw new Error("identity unavailable");
+      const me = await res.json();
       if (epoch !== state.sessionEpoch) return;
-      if (state.me && me && state.me.id !== me.id) invalidateSession();
+      if (state.me && state.me.id !== me.id) invalidateSession();
       state.me = me;
     } catch (e) {
-      state.me = null;
-    }
-    if (!state.me) {
-      goLogin();
+      toast("登录状态暂时无法确认，请稍后重试");
       return;
     }
     renderAccount();
@@ -336,7 +346,7 @@
     ui.writeTail = ui.writeTail.then(async function () {
       if (!sourceValid(ctx) || ui.mutating) return;
       try {
-        const res = await fetch(API + "/conversations/" + encodeURIComponent(conv.id), {
+        const res = await sessionFetch(API + "/conversations/" + encodeURIComponent(conv.id), {
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -355,7 +365,7 @@
     const requestNo = (conv.historyRequest || 0) + 1;
     conv.historyRequest = requestNo;
     try {
-      const res = await fetch(API + "/conversations/" + encodeURIComponent(conv.id) + "/answer-history", {
+      const res = await sessionFetch(API + "/conversations/" + encodeURIComponent(conv.id) + "/answer-history", {
         credentials: "same-origin"
       });
       if (!res.ok) return;
@@ -376,14 +386,14 @@
     if (!state.me) return;
     const epoch = state.sessionEpoch, local = state.listEpoch, requestNo = ++state.listRequest;
     try {
-      const res = await fetch(API + "/conversations", { credentials: "same-origin" });
+      const res = await sessionFetch(API + "/conversations", { credentials: "same-origin" });
       if (!res.ok) return;
       const data = await res.json();
       if (epoch !== state.sessionEpoch || local !== state.listEpoch || requestNo !== state.listRequest || hasRunning()) return;
       state.convNextOffset = data.next_offset == null ? null : data.next_offset;
       let items = (data.items || []).map(sanitizeConv);
       if (!items.length) {
-        const created = await fetch(API + "/conversations", {
+        const created = await sessionFetch(API + "/conversations", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
@@ -415,7 +425,7 @@
     if (!state.me || state.convNextOffset == null) return;
     const epoch = state.sessionEpoch, local = state.listEpoch, requestNo = state.listRequest;
     try {
-      const res = await fetch(API + "/conversations?offset=" + encodeURIComponent(state.convNextOffset), {
+      const res = await sessionFetch(API + "/conversations?offset=" + encodeURIComponent(state.convNextOffset), {
         credentials: "same-origin"
       });
       if (!res.ok) return;
@@ -617,7 +627,7 @@
     let res = null;
     let data = {};
     try {
-      res = await fetch(API + "/conversations/" + encodeURIComponent(convId) + "/messages/" +
+      res = await sessionFetch(API + "/conversations/" + encodeURIComponent(convId) + "/messages/" +
         encodeURIComponent(msgId), { credentials: "same-origin" });
       data = await res.json().catch(function () { return {}; });
     } catch (err) {
@@ -746,7 +756,7 @@
     if (heatChipCache.loading) return;
     heatChipCache.loading = true;
     try {
-      const res = await fetch(API + "/heatmap", { credentials: "same-origin" });
+      const res = await sessionFetch(API + "/heatmap", { credentials: "same-origin" });
       if (!res.ok) {
         heatChipCache.items = [];
       } else {
@@ -821,7 +831,7 @@
     els.workspace.classList.toggle("is-empty", isEmpty);
     els.messages.hidden = isEmpty;
     if (els.welcome) els.welcome.hidden = !isEmpty;
-    if (els.suggestions) els.suggestions.hidden = !isEmpty;
+    if (els.suggestions) els.suggestions.hidden = !isEmpty || Boolean(els.input && els.input.value);
     if (els.conversationHead) els.conversationHead.hidden = isEmpty;
     if (els.conversationTitle) els.conversationTitle.textContent = conv.title;
     if (els.input) els.input.placeholder = isEmpty ? "描述你想核对的问题…" : "继续追问这条规则…";
@@ -903,9 +913,16 @@
   function autosizeInput() {
     const el = els.input;
     if (!el) return;
+    const main = els.workspace && els.workspace.querySelector(".qa-main");
+    const atBottom = main && main.scrollHeight - main.scrollTop - main.clientHeight < 2;
     el.style.height = "auto";
-    const next = Math.min(Math.max(el.scrollHeight, 44), 200);
+    const next = Math.max(el.scrollHeight, 44);
     el.style.height = next + "px";
+    if (els.suggestions) els.suggestions.hidden = !els.messages.hidden || Boolean(el.value);
+    // 超长输入由外层滚动承载；增长时保持底部，不打断用户向上查看。
+    if (atBottom && !els.messages.hidden && main.scrollHeight > main.clientHeight) {
+      main.scrollTop = main.scrollHeight;
+    }
   }
 
   function render() {
@@ -916,6 +933,7 @@
     renderLock();
     renderHealth();
     setBanner(uiFor(state.activeId).banner, active());
+    autosizeInput();
   }
 
   async function refreshHealth() {
@@ -942,7 +960,7 @@
     state.listEpoch += 1;
     if (state.me) {
       try {
-        const res = await fetch(API + "/conversations", {
+        const res = await sessionFetch(API + "/conversations", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
@@ -985,7 +1003,7 @@
     if (!ctx) return false;
     if (state.me) {
       try {
-        const res = await fetch(API + "/conversations/" + encodeURIComponent(id), {
+        const res = await sessionFetch(API + "/conversations/" + encodeURIComponent(id), {
           method: "DELETE",
           credentials: "same-origin"
         });
@@ -1029,7 +1047,7 @@
     if (state.me) {
       // 服务端记下清空边界后才清本地；失败时不假装已切断语境
       try {
-        const res = await fetch(API + "/conversations/" + encodeURIComponent(conv.id) + "/clear", {
+        const res = await sessionFetch(API + "/conversations/" + encodeURIComponent(conv.id) + "/clear", {
           method: "POST",
           credentials: "same-origin"
         });
@@ -1155,7 +1173,7 @@
     }
 
     try {
-      const res = await fetch(API + "/ask", {
+      const res = await sessionFetch(API + "/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify(body)
@@ -1388,7 +1406,7 @@
       let res = null;
       let data = null;
       try {
-        res = await fetch(API + "/rounds/" + encodeURIComponent(execId) + "/status", { credentials: "same-origin" });
+        res = await sessionFetch(API + "/rounds/" + encodeURIComponent(execId) + "/status", { credentials: "same-origin" });
         data = await res.json().catch(function () { return null; });
       } catch (err) {
         data = null;
@@ -1484,8 +1502,8 @@
     const text = String(presetQuery == null ? (els.input && els.input.value || "") : presetQuery).trim();
     const epoch = state.sessionEpoch;
     if (!state.me) {
-      goLogin();
-      return;
+      await refreshMe();
+      if (!state.me || epoch !== state.sessionEpoch || state.conversations.indexOf(conv) < 0) return;
     }
     if (!text || isBusy(conv.id) || uiFor(conv.id).mutating || uiFor(conv.id).retrying) return;
     if (saveBlockGuard(conv)) return;
@@ -1554,8 +1572,8 @@
   async function regen(id) {
     const conv = active(), epoch = state.sessionEpoch;
     if (!state.me) {
-      goLogin();
-      return;
+      await refreshMe();
+      if (!state.me || epoch !== state.sessionEpoch || state.conversations.indexOf(conv) < 0) return;
     }
     if (isBusy(conv.id) || uiFor(conv.id).mutating || uiFor(conv.id).retrying) {
       toast("生成中…");
@@ -1708,7 +1726,7 @@
     const ctx = source(conv);
     renderConversation(conv.id);
     try {
-      const res = await fetch(API + "/conversations/" + encodeURIComponent(conv.id) + "/retry-save", {
+      const res = await sessionFetch(API + "/conversations/" + encodeURIComponent(conv.id) + "/retry-save", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -1758,7 +1776,7 @@
     }
     const db = m.feedback === "赞" ? "up" : (m.feedback === "踩" ? "down" : null);
     try {
-      const res = await fetch(API + "/rounds/" + encodeURIComponent(execId) + "/feedback", {
+      const res = await sessionFetch(API + "/rounds/" + encodeURIComponent(execId) + "/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ feedback: db })
@@ -1809,7 +1827,7 @@
     let res = null;
     let data = {};
     try {
-      res = await fetch(API + "/chunk?" + qs, { credentials: "same-origin" });
+      res = await sessionFetch(API + "/chunk?" + qs, { credentials: "same-origin" });
       data = await res.json().catch(function () { return {}; });
     } catch (err) {
       toast("来源暂时无法读取");
@@ -1854,7 +1872,7 @@
   }
 
   async function openConfig() {
-    const res = await fetch(API + "/config");
+    const res = await sessionFetch(API + "/config");
     const cfg = await res.json();
     const ro = cfg.readonly || {};
     const wr = cfg.writable || {};
@@ -1898,7 +1916,7 @@
       system_prompt: document.getElementById("cfgSys").value,
       rewrite_prompt: document.getElementById("cfgRw").value
     };
-    await fetch(API + "/config", {
+    await sessionFetch(API + "/config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
@@ -1909,7 +1927,7 @@
 
   async function openReindex() {
     openOverlay('<div class="cfg-head"><h2>重建索引</h2><button class="kb-btn" type="button" data-close-overlay>关闭</button></div><p>正在重建…</p>');
-    const res = await fetch(API + "/reindex", { method: "POST" });
+    const res = await sessionFetch(API + "/reindex", { method: "POST" });
     const data = await res.json();
     await refreshHealth();
     if (!data.ok) {
@@ -1966,7 +1984,7 @@
 
   async function openRounds(detailId) {
     if (detailId) {
-      const res = await fetch(API + "/rounds/" + encodeURIComponent(detailId));
+      const res = await sessionFetch(API + "/rounds/" + encodeURIComponent(detailId));
       if (!res.ok) {
         toast("未找到该轮");
         return;
@@ -1988,7 +2006,7 @@
       );
       return;
     }
-    const res = await fetch(API + "/rounds?limit=200");
+    const res = await sessionFetch(API + "/rounds?limit=200");
     const data = await res.json();
     const items = data.items || [];
     const rows = items.map(function (r) {
@@ -2006,7 +2024,7 @@
   }
 
   async function openHeatmap() {
-    const res = await fetch(API + "/heatmap");
+    const res = await sessionFetch(API + "/heatmap");
     const data = await res.json();
     const items = data.items || [];
     const rows = items.map(function (r) {
@@ -2023,8 +2041,16 @@
 
   async function logoutAccount() {
     try {
-      await fetch(API + "/auth/logout", { method: "POST", credentials: "same-origin" });
-    } catch (e) {}
+      const res = await fetch(API + "/auth/logout", { method: "POST", credentials: "same-origin" });
+      const data = await res.json().catch(function () { return {}; });
+      if (!res.ok || data.ok !== true) {
+        toast(data.message || "退出未确认，请稍后重试");
+        return;
+      }
+    } catch (e) {
+      toast("退出未确认，请检查连接后重试");
+      return;
+    }
     state.me = null;
     invalidateSession();
     goLogin();
@@ -2045,7 +2071,7 @@
     const newEl = document.getElementById("qaNewPass");
     const err = document.getElementById("qaPassErr");
     try {
-      const res = await fetch(API + "/auth/password", {
+      const res = await sessionFetch(API + "/auth/password", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -2201,6 +2227,7 @@
     });
     autosizeInput();
   }
+  window.addEventListener("resize", autosizeInput);
 
   refreshHealth();
   refreshMe();
