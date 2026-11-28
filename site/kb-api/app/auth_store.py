@@ -180,6 +180,11 @@ AUDIT_FILTER_KEYS = ("action", "actor_username", "result", "object", "object_typ
 
 
 def _audit_match(row: dict, filters: dict) -> bool:
+    created = str(row.get('created_at') or '')
+    if filters.get('start_utc') and created < filters['start_utc']:
+        return False
+    if filters.get('end_utc') and created >= filters['end_utc']:
+        return False
     for key in AUDIT_FILTER_KEYS:
         want = filters.get(key)
         if not want:
@@ -702,6 +707,10 @@ class MysqlAuthRepo:
                 continue
             sql += f" AND {key}=%s"
             args.append(str(want))
+        for key, operator in [('start_utc','>='),('end_utc','<')]:
+            if filters.get(key):
+                sql += ' AND created_at'+operator+'%s'
+                args.append(filters[key])
         if before:
             sql += " AND (created_at < %s OR (created_at = %s AND id < %s))"
             args.extend([before[0], before[0], before[1]])

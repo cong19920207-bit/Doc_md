@@ -1,0 +1,13 @@
+# STEP-CHK-05 改写返回增量
+
+状态：STEP-CHK-05 已验证，正式契约未整合。原parse_rewrite_v3/Pipeline.rewrite入口保留，协议升级rewrite-v4，顶层必需schema_version及query_task_ids。ready的query_task_ids必须与当前可执行任务集合完全一致；needs_context为空且有合法关联缺口。旧Prompt输出缺新字段时报系统异常，由15成套迁移，不默认为无缺口。
+
+missing_context保留task_id/type/clue，增加candidate_choice及可选candidates；history_object必须有完整history_requirement（同task-prep-v2用途、来源、目标、required_scope），原文来源在当前用户原句／合法承接内容中核验，不能把普通表达或模型建议默认转换成历史前提。与现有相同H身份关联冲突时异常，不扩大任务集合。
+
+apply_rewrite_gaps只按实际受影响任务关联缺口，保留整体回答组、原约束及实际历史用途，并调用settle。effective_query_input只列本次可执行任务及其范围／约束，原始问题单独记录。实际历史恢复复用04和同执行预算。
+
+范围缩减或实际语境变化可触发唯一一次再改写；沿原共享step／截止预算，最多两次总改写。没新语境且范围不变则收口；第二次仍缺口／失败／预算耗尽时不能发第三次或复用旧Query，剩余项说明未执行原因，系统异常不冒充用户未说清楚。
+
+进度及验收只维护在steps-verified.md §7；06统一其他消费者，15升级已发布包，18真实模型及页面验收。
+
+服务端query_blocked_reason表示未形成合法Query导致本轮未执行，不伪造用户缺口；settle保留该依赖阻塞并给真实原因。沿原STEP统计call_usage，新增实际用量在08/09。

@@ -132,14 +132,20 @@ def test_post_check_refuses_empty_rerank_wording():
     assert checked["text"].startswith("文档未写")
 
 
-def test_post_check_flags_leaked_numbers_without_delivering_note():
-    """STEP-Q19（G-E02）：不再「附提示后照常交付」；只标 numbers_ok=False，由证据检查并入 fail，正文不改。"""
+def test_post_check_marks_suspended_number_guard_as_not_run(monkeypatch):
+    """后处理不再运行数字守卫；未校验用 None 表示，不伪造通过。"""
+    import app.pipeline as pipeline
+
+    def forbidden_number_check(*args, **kwargs):
+        raise AssertionError("本版本后处理不应调用代码数字守卫")
+
+    monkeypatch.setattr(pipeline, "numbers_ok", forbidden_number_check)
     blocks = [{"content": "比例 200 金币 = 1 财富值。"}]
     checked = post_check_answer("保级线是 99999。按 200 计。", blocks)
-    assert checked["numbers_ok"] is False
+    assert checked["numbers_ok"] is None
     assert checked["text"] == "保级线是 99999。按 200 计。"
     assert NUMBER_LEAK_NOTE not in checked["text"]
-    assert post_check_answer("按 200 计。", blocks)["numbers_ok"] is True
+    assert post_check_answer("按 200 计。", blocks)["numbers_ok"] is None
 
 
 def test_legacy_system_prompt_stays_published(tmp_path):

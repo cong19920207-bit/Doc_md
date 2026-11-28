@@ -96,6 +96,8 @@ def format_l1(l1_turns: list[dict]) -> str:
     lines: list[str] = []
     for i, t in enumerate(l1_turns or [], 1):
         lines.append(f"[回合{i}] User: {t.get('user') or ''}\nAssistant: {t.get('assistant') or ''}")
+        for change in t.get('task_amendments') or []:
+            lines[-1]+=f"\n用户后来更正此回合的 {change['task_id']}：{change['prior_goal']} → {change['corrected_goal']}"
     return f"相关 L1（旧→新，共 {len(lines)} 个完整回合）：\n" + ("\n\n".join(lines) or "（无）")
 
 

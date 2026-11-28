@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>纠错卡的按钮与交互</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f7;color:#20262c;font:16px/1.55 "PingFang SC",system-ui,sans-serif}main{width:min(100%,1460px);margin:auto;padding:32px}h1,h2,p{margin:0}h1{font-size:32px;letter-spacing:-.04em}header p{margin:4px 0 22px;color:#4d5762}section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}article{background:#fff;border:1px solid #dce0e4;border-radius:14px;overflow:hidden;display:flex;flex-direction:column}h2{font-size:20px;padding:14px 18px 8px;font-weight:650}figure{margin:0 12px;background:#1b1d1f;border-radius:10px;padding:10px;display:grid;place-items:center;min-height:208px}a{display:block;line-height:0;max-width:100%}img{max-width:100%;max-height:220px;height:auto;width:auto}article p{padding:12px 18px 16px;font-size:15px;color:#414b54}@media(max-width:740px){main{padding:16px}h1{font-size:25px}section{grid-template-columns:1fr}figure{min-height:0;padding:5px}h2{font-size:18px}}
+</style><main><header><h1>纠错卡的按钮与交互</h1><p>点选只改变当前词。确认整句后，问答才开始。</p></header><section>
+<article><h2>选词</h2><figure><a href="纠错卡-选词.png"><img src="纠错卡-选词.png" alt="选词的客户端实屏"></a></figure><p>1 和 2 只选择当前词。还有疑问词时点「下一处」，最后一处点「预览整句」。</p></article>
+<article><h2>展开「更多」</h2><figure><a href="纠错卡-多处更多.png"><img src="纠错卡-多处更多.png" alt="展开「更多」的客户端实屏"></a></figure><p>多处待选时可直接预览全句。「按原句继续」恢复整条原文并进入预览。「取消本题」直接结束这次提问。</p></article>
+<article><h2>跳过此处</h2><figure><a href="纠错卡-跳过预览.png"><img src="纠错卡-跳过预览.png" alt="跳过此处的客户端实屏"></a></figure><p>跳过会直接前进。这是最后一处，所以进入预览。原词「虫子」带虚线标记，提示还有一处将保留原词。</p></article>
+<article><h2>改写整句</h2><figure><a href="纠错卡-手机手改.png"><img src="纠错卡-手机手改.png" alt="改写整句的客户端实屏"></a></figure><p>点底部「改写整句…」，在卡内修改完整问句。「预览手改问句」查看修改结果，「返回选词」回到候选。</p></article>
+<article><h2>确认完整问句</h2><figure><a href="纠错卡-预览更多.png"><img src="纠错卡-预览更多.png" alt="确认完整问句的客户端实屏"></a></figure><p>左下返回重选，右下确认并开始问答。此处的「更多」可自行修改整句、按原句继续或取消本题。</p></article>
+<article><h2>收起与继续处理</h2><figure><a href="纠错卡-收起.png"><img src="纠错卡-收起.png" alt="收起与继续处理的客户端实屏"></a></figure><p>右上 × 或 Esc 收起卡片。点「继续处理」回到刚才的位置。另发问题时，会先询问是否结束待确认的问题。</p></article>
+</section></main></html>

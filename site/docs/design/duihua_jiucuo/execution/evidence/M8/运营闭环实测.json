@@ -1,0 +1,252 @@
+{
+  "environment": "本地 Chrome、真实 MySQL 和词库，历史误报使用隔离词库。问答包关键用例单独调用真实 Router。",
+  "controlledRepair": {
+    "input": "in-1a21c49fbca-749fb408",
+    "revision": "ir-1a21c49fbe0-16931f5b",
+    "execution": "qi-1a21c49fbe8-65316739",
+    "query": "VIP等级8级需要充值多少美金\nVIP等级8级需要充值多少美金",
+    "checks": [
+      "fail",
+      "pass"
+    ],
+    "repairCount": 1,
+    "delivery": {
+      "adopted": true,
+      "msg_save": "saved",
+      "delivered": true,
+      "version_no": 1,
+      "assistant_msg_id": "m-1a21c49fca0-c3e2d559"
+    }
+  },
+  "original": {
+    "input": "in-1a21c9208f0-01df3a69",
+    "conversation": "c-1a21c9208e4-64085c1a",
+    "release": {
+      "rev": 2,
+      "mode": "active",
+      "outcome": "suggestions",
+      "release_id": "86b16785bf6346bd9f112fee77ee3353",
+      "history_refs": []
+    },
+    "disposition": [
+      {
+        "action": "kept",
+        "ordinal": 0,
+        "term_id": null
+      }
+    ]
+  },
+  "trial": {
+    "id": "961457563fd64a8bad5a2f2c197a5f5d",
+    "rev": 3,
+    "passed": [
+      "正常输入",
+      "券名精确",
+      "未登记近音",
+      "字面皮肤",
+      "字面头像",
+      "逐字查找",
+      "三分句",
+      "首充",
+      "首提",
+      "币种别称",
+      "历史业务",
+      "引文券名",
+      "vip-coupon-form 正例",
+      "vip-coupon-form 反例",
+      "skin-literal 适用 1",
+      "skin-literal 排除 1"
+    ]
+  },
+  "publish": {
+    "op_id": "0bdd5def-696c-4390-b469-0fd81abce072",
+    "status": "success",
+    "kind": "publish",
+    "at": "2026-11-27T10:34:22.927030+00:00",
+    "result": {
+      "before": "86b16785bf6346bd9f112fee77ee3353",
+      "after": "6a4088d0dfa24503b3263423613ea442",
+      "rev": 3
+    }
+  },
+  "newQuestion": {
+    "id": "in-1a21c920bd8-38417896",
+    "release": {
+      "rev": 3,
+      "mode": "active",
+      "outcome": "no_suggestion",
+      "release_id": "6a4088d0dfa24503b3263423613ea442",
+      "history_refs": []
+    },
+    "rule": "skin-literal",
+    "effective": "虫子皮肤多少钱"
+  },
+  "settings": [
+    {
+      "op_id": "m8-apply-hours",
+      "status": "success",
+      "kind": "setting_apply",
+      "at": "2026-11-27T10:34:23.498960+00:00",
+      "result": {
+        "name": "wait_hours",
+        "before": 8,
+        "after": 4,
+        "rev": 1
+      }
+    },
+    {
+      "op_id": "m8-apply-off",
+      "status": "success",
+      "kind": "setting_apply",
+      "at": "2026-11-27T10:34:23.508946+00:00",
+      "result": {
+        "name": "enabled",
+        "before": true,
+        "after": false,
+        "rev": 1
+      }
+    },
+    {
+      "op_id": "m8-apply-on",
+      "status": "success",
+      "kind": "setting_apply",
+      "at": "2026-11-27T10:34:23.911544+00:00",
+      "result": {
+        "name": "enabled",
+        "before": false,
+        "after": true,
+        "rev": 2
+      }
+    }
+  ],
+  "cards": [
+    {
+      "input": "in-1a21c920d69-06c7d967",
+      "conversation": "c-1a21c920d31-e38b3389",
+      "wait_started_at": "2026-11-27T10:34:23.477213Z",
+      "expires_at": "2026-11-27T18:34:23.477213Z",
+      "spans": [
+        {
+          "ordinal": 0,
+          "start_cp": 9,
+          "end_cp": 11,
+          "original": "虫子",
+          "action": "suggest",
+          "candidates": [
+            {
+              "term_id": "recharge",
+              "text": "充值"
+            }
+          ]
+        },
+        {
+          "ordinal": 1,
+          "start_cp": 13,
+          "end_cp": 15,
+          "original": "美金",
+          "action": "keep",
+          "candidates": []
+        }
+      ]
+    },
+    {
+      "input": "in-1a21c920f6e-d72ccb23",
+      "conversation": "c-1a21c920f36-b99fe36a",
+      "wait_started_at": "2026-11-27T10:34:23.997758Z",
+      "expires_at": "2026-11-27T14:34:23.997758Z",
+      "spans": [
+        {
+          "ordinal": 0,
+          "start_cp": 9,
+          "end_cp": 11,
+          "original": "虫子",
+          "action": "suggest",
+          "candidates": [
+            {
+              "term_id": "recharge",
+              "text": "充值"
+            }
+          ]
+        },
+        {
+          "ordinal": 1,
+          "start_cp": 13,
+          "end_cp": 15,
+          "original": "美金",
+          "action": "keep",
+          "candidates": []
+        }
+      ]
+    }
+  ],
+  "qaPackage": {
+    "before": "pkg-m8-synthetic-baseline",
+    "current": "pkg-1a21c9213d0-626d7098",
+    "parameter": "history_turns",
+    "value": 3,
+    "test": "trun-1a21c920fc1-1a5ccbb4",
+    "draftRev": 2,
+    "unpublishedTemperature": 0.29
+  },
+  "rollback": {
+    "op_id": "m8-only-vocabulary",
+    "status": "success",
+    "kind": "rollback",
+    "at": "2026-11-27T10:34:25.122357+00:00",
+    "result": {
+      "before": "6a4088d0dfa24503b3263423613ea442",
+      "after": "32ee33b8efbc4176a41825638fdd961b",
+      "rev": 1,
+      "source_release": "33402ff753a94aee84ee4d23b2d2d067"
+    }
+  },
+  "postRollback": {
+    "input": "in-1a21c92148b-1949032b",
+    "rev": 1,
+    "mode": "active",
+    "outcome": "suggestions",
+    "release_id": "32ee33b8efbc4176a41825638fdd961b",
+    "history_refs": []
+  },
+  "audit": {
+    "0bdd5def-696c-4390-b469-0fd81abce072": {
+      "actor": "acct-1a21c911091-fbf87fa9",
+      "action": "correction_publish",
+      "result": "success",
+      "at": "2026-11-27 10:34:22.927030"
+    },
+    "m8-only-vocabulary": {
+      "actor": "acct-1a21c911091-fbf87fa9",
+      "action": "correction_rollback",
+      "result": "success",
+      "at": "2026-11-27 10:34:25.122357"
+    },
+    "m8-apply-hours": {
+      "actor": "acct-1a21c911091-fbf87fa9",
+      "action": "correction_setting_apply",
+      "result": "success",
+      "at": "2026-11-27 10:34:23.498960"
+    },
+    "m8-apply-off": {
+      "actor": "acct-1a21c911091-fbf87fa9",
+      "action": "correction_setting_apply",
+      "result": "success",
+      "at": "2026-11-27 10:34:23.508946"
+    },
+    "m8-apply-on": {
+      "actor": "acct-1a21c911091-fbf87fa9",
+      "action": "correction_setting_apply",
+      "result": "success",
+      "at": "2026-11-27 10:34:23.911544"
+    }
+  },
+  "deletion": {
+    "clearSource": 200,
+    "deletedSource": 404,
+    "deletedInput": 404,
+    "issue": "is-1a21c921500-2191b578",
+    "sourceDeleted": true,
+    "purge": "pg-1a21c921542-03c8246b",
+    "status": "done"
+  }
+}

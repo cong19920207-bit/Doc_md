@@ -5,6 +5,7 @@
   const AREAS = [
     { id: "overview", label: "总览" },
     { id: "qa", label: "问答" },
+    { id: "lexicon", label: "纠错词库" },
     { id: "issues", label: "问题跟踪" },
     { id: "config", label: "配置" },
     { id: "knowledge", label: "知识与记忆" },
@@ -32,6 +33,7 @@
     qaItems: [],
     qaDetailHeld: false,
     configDirty: false,
+    lexDirty: false,
     configTab: "runtime",
     knowledgeTab: "sources",
     overviewReturn: null,
@@ -137,7 +139,8 @@
     if (!res.ok) {
       if (res.status === 401) {
         state.me = null;
-        window.location.replace("/login/?next=" + encodeURIComponent("/kb-admin/"));
+        const next = wantsLexicon() ? "/kb-admin/?view=lexicon" : "/kb-admin/";
+        window.location.replace("/login/?next=" + encodeURIComponent(next));
       }
       const err = new Error(data.message || ("HTTP " + res.status));
       err.status = res.status;
@@ -214,6 +217,7 @@
   function areaVisible(id) {
     if (id === "overview") return overviewParts().length > 0;
     if (id === "qa") return hasPerm("问答明细") || hasPerm("反馈汇总") || hasPerm("对话审计");
+    if (id === "lexicon") return hasPerm("配置查看");
     if (id === "issues") return hasPerm("问题处理");
     if (id === "config") return canSeeConfig();
     if (id === "knowledge") return hasPerm("重建") || hasPerm("知识源查看");
@@ -237,17 +241,20 @@
     if (hasPerm("问答明细")) segs.push({ id: "rounds", label: "全部轮次" });
     if (hasPerm("反馈汇总")) segs.push({ id: "down", label: "反馈" });
     if (hasPerm("对话审计")) segs.push({ id: "convs", label: "按会话" });
+    if (hasPerm("对话审计")) segs.push({id:"inputs",label:"输入纠错"});
     return segs;
   }
 
-  function renderNav() {
+  function renderNav(deniedLexicon = false) {
     if (state.area === 'debug' && canDebug()) { state.area = 'config'; state.configTab = 'debug'; }
     const areas = visibleAreas();
-    if (!areas.some(function (a) { return a.id === state.area; })) {
-      state.area = areas.length ? areas[0].id : "";
+    if (!deniedLexicon && !areas.some(function (a) { return a.id === state.area; })) {
+      const first = areas.find(a => a.id !== 'lexicon') || areas[0];
+      state.area = first ? first.id : "";
     }
     const icons = {overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',qa:'M4 4h16v12H9l-5 4z M8 8h8 M8 12h5',issues:'M12 3l10 18H2z M12 9v5 M12 17v1',index:'M12 3l9 5-9 5-9-5z M3 12l9 5 9-5 M3 17l9 5 9-5',debug:'M8 3h8 M10 3v6l-7 11h18L14 9V3 M7 15h10',audit:'M5 3h14v18H5z M9 7h6 M9 11h6 M9 15h4',access:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a8 8 0 0 1 16 0v2'};
     icons.knowledge = icons.index;
+    icons.lexicon = 'M3 4.5C6.5 3.7 9.3 4.1 12 6c2.7-1.9 5.5-2.3 9-1.5V19c-3.5-.8-6.3-.4-9 1.5C9.3 18.6 6.5 18.2 3 19z M12 6v14';
     icons.config = 'M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6';
     icons.status = 'M3 12h4l3-8 4 16 3-8h4';
     els.nav.innerHTML = areas.map(function (a) {
@@ -286,6 +293,10 @@
     try {
       if (state.area === "overview") await pageOverview();
       else if (state.area === "qa") await pageQa();
+      else if (state.area === "lexicon") {
+        els.main.innerHTML = '<div class="kb-lex" id="kbLexicon">' + pageHead("纠错词库", "") + '<p class="kb-muted">加载中…</p></div>';
+        await loadCorrection(document.getElementById('kbLexicon'));
+      }
       else if (state.area === "issues") await pageIssues();
       else if (state.area === "config") await pageConfig();
       else if (state.area === "knowledge") await pageKnowledge();
@@ -305,14 +316,26 @@
       if (state.area === 'config') { setConfigTab('debug'); return true; }
       state.configTab = 'debug'; id = 'config';
     }
-    if (state.configDirty && !window.confirm("配置还没保存，离开后这次修改会丢掉。")) return false;
+    if ((state.configDirty || state.lexDirty) && !window.confirm("配置还没保存，离开后这次修改会丢掉。")) return false;
     if (!allowRoleLeave()) return false;
     state.configDirty = false;
     if (id === "qa" && state.area !== "overview" && state.area !== "qa") state.overviewReturn = null;
+    state.lexDirty = false;
+    const wasLexicon = state.area === 'lexicon';
     state.area = id;
+    if (wasLexicon || id === 'lexicon') {
+      const url = new URL(window.location.href);
+      if (id === 'lexicon') url.searchParams.set('view', 'lexicon');
+      else url.searchParams.delete('view');
+      window.history.replaceState(null, '', url);
+    }
     renderNav();
     showArea();
     return true;
+  }
+
+  function wantsLexicon() {
+    return Boolean(window.location.search && new URLSearchParams(window.location.search).get('view') === 'lexicon');
   }
 
   function pageTabs(items, selected, attr) {
@@ -754,6 +777,24 @@
         pageQa();
       };
     });
+    if (state.qaSeg === 'inputs') {
+      const search = document.getElementById('qaSearch');
+      search.remove();
+      const opts = state.inputAudit ||= {filters:{},pages:[]};
+      if (opts.origin) {
+        const back = document.createElement('button');
+        back.textContent='返回来源';back.className='kb-btn';
+        back.onclick=()=>{state.qaSeg=opts.origin.kind==='execution'?'rounds':'convs';state.qaId=opts.origin.id;opts.origin=null;pageQa();};
+        listView.parentElement.before(back);
+      }
+      return window.HayyoCorrectionAudit.mount({
+        list:listView,detail:document.getElementById('qaDetail'),toolbar:document.querySelector('#adminMain .kb-tools'),
+        refresh:document.getElementById('qaRefresh'),opts,filters:opts.filters,api,fmtTime,
+        canExec:hasPerm('问答明细'),canDraft:hasPerm('配置查看')&&hasPerm('配置编辑'),
+        openConversation:id=>{state.qaSeg='convs';state.qaId=id;pageQa().then(()=>paintConvDetail(document.getElementById('qaDetail'),id));},
+        openExecution:id=>{state.qaSeg='rounds';state.qaId=id;pageQa();}
+      });
+    }
     const search = document.getElementById("qaSearch");
     if (state.qaSeg === "rounds") {
       /* 全部轮次在服务端检索：回车才查，避免每个字都打接口 */
@@ -837,6 +878,18 @@
     if (!state.qaId && state.qaItems.length) state.qaId = itemId(state.qaItems[0]);
     paintQaList({ keepDetail: true });
     paintQaDetail();
+  }
+
+  function addInputDrill(box, conv, exec) {
+    if(!hasPerm('对话审计'))return;
+    const btn=document.createElement('button');
+    btn.className='kb-btn';btn.textContent=exec?'查看本次执行的输入纠错':'查看本会话全部输入';
+    btn.onclick=()=>{
+      state.inputAudit={filters:exec?{exec_id:exec}:{conversation_id:conv},exec:exec||'',pages:[],
+        origin:{kind:exec?'execution':'conversation',id:exec||conv,conv}};
+      state.qaSeg='inputs';state.qaId='';pageQa();
+    };
+    box.prepend(btn);
   }
 
   function itemId(row) {
@@ -967,6 +1020,7 @@
       if (state.qaId !== itemId(full) && state.qaId !== full.round_id) return;
       if (state.qaDetailHeld) return;
       box.innerHTML = detailFromRow(full, false);
+      addInputDrill(box,full.conv_id,full.round_id);
       bindContextButtons(box, full.round_id);
       if (hasPerm('问答明细') && hasPerm('Prompt调试') && hasPerm('Prompt查看') && hasPerm('配置查看') && full.user_msg_id) {
         box.insertAdjacentHTML('beforeend','<div class="kb-pad"><button class="kb-btn" type="button" id="qaBringToDebug">带入高级调试</button><p class="kb-muted">仅带入本次执行的提问与回答，进入调试后再确认输入并开始。</p></div>');
@@ -1519,30 +1573,46 @@
   }
 
   function convVersionHtml(g, v, tz) {
+    const versions = g.versions || [];
+    const current = versions.find(function (item) { return item.msg_id === g.current_msg_id; }) ||
+      versions.find(function (item) { return item.is_current; });
+    const isCurrent = current ? current.msg_id === v.msg_id : !!v.is_current;
+    const versionNo = escapeHtml(String(v.version_no || "?"));
     const execBtn = v.exec_id && hasPerm("问答明细")
       ? '<button type="button" class="kb-link kb-mono" data-conv-exec="' + escapeHtml(v.exec_id) + '">' + escapeHtml(v.exec_id) + "</button>"
       : '<span class="kb-mono">' + escapeHtml(v.exec_id || "—") + "</span>";
     const fb = v.exec_known ? feedbackLabel(v) : "反馈未知";
-    return '<div class="kb-conv-ver">' +
-      '<p class="kb-muted">v' + escapeHtml(String(v.version_no || "?")) + " · " +
-      (v.is_current ? badge("当前采用", "ok") : badge("旧版本", "muted")) + " " +
-      badge(COMPLETENESS_LABEL[v.completeness] || v.completeness, v.completeness === "complete" ? "ok" : "warn") + " " +
-      badge(fb, v.exec_known ? feedbackTone(v) : "muted") +
-      " · 执行 " + execBtn + " · " + escapeHtml(fmtTime(v.created_at, tz)) + "</p>" +
-      '<pre class="kb-pre">' + escapeHtml(v.content) + "</pre></div>";
+    const status = isCurrent
+      ? '<span class="kb-conv-answer-current">当前采用 · v' + versionNo + '</span>'
+      : '<span class="kb-conv-answer-history">正在查看历史版本 v' + versionNo + '</span>' +
+        (current ? badge('当前采用 v' + (current.version_no || '?'), 'ok') : badge('当前采用版本未知', 'warn'));
+    const tabs = versions.length > 1
+      ? '<nav class="kb-conv-tabs" aria-label="回答版本">' + versions.map(function (item) {
+          const selected = item.msg_id === v.msg_id;
+          const adopted = current ? current.msg_id === item.msg_id : !!item.is_current;
+          return '<button type="button" data-conv-ver="' + escapeHtml(g.round_id) + '" data-msg="' + escapeHtml(item.msg_id) + '"' +
+            ' aria-pressed="' + selected + '"' + (selected ? ' class="active"' : '') + '>v' + escapeHtml(String(item.version_no || "?")) +
+            (adopted ? '（当前采用）' : selected ? '（正在查看）' : '') + '</button>';
+        }).join('') + '</nav>'
+      : '';
+    const original = v.content || '';
+    const rendered = window.KBMarkdown ? window.KBMarkdown.parse(original, {safeText:true}) : '<pre class="kb-pre">' + escapeHtml(original) + '</pre>';
+    return '<section class="kb-conv-answer ' + (isCurrent ? 'is-current' : 'is-history') + '" aria-label="回答正文">' +
+      '<div class="kb-conv-answer-head"><h5>回答正文</h5><div class="kb-conv-answer-status">' + status + '</div></div>' +
+      '<div class="kb-conv-answer-meta">' +
+      badge('回答完整性：' + (COMPLETENESS_LABEL[v.completeness] || v.completeness || '未知'), v.completeness === 'complete' ? 'ok' : 'warn') +
+      badge(fb, v.exec_known ? feedbackTone(v) : 'muted') +
+      '<span>保存时间 ' + escapeHtml(fmtTime(v.created_at, tz)) + '</span><span>执行 ' + execBtn + '</span>' +
+      '<span class="kb-mono">回答消息 ' + escapeHtml(v.msg_id || '—') + '</span></div>' + tabs +
+      '<div class="kb-conv-answer-body">' + rendered + '</div>' +
+      '<details class="kb-conv-raw"><summary>查看原始文本</summary><pre class="kb-pre">' + escapeHtml(original) + '</pre></details></section>';
   }
 
-  function convRoundHtml(g, tz) {
+  function convRoundHtml(g, tz, ordinal) {
     const vs = g.versions || [];
-    const pickId = state.convVerPick[g.round_id] || g.current_msg_id || (vs.length ? vs[vs.length - 1].msg_id : "");
-    const shown = vs.filter(function (v) { return v.msg_id === pickId; })[0];
-    const tabs = vs.length > 1
-      ? '<div class="kb-segs kb-conv-tabs">' + vs.map(function (v) {
-          return '<button type="button" data-conv-ver="' + escapeHtml(g.round_id) + '" data-msg="' + escapeHtml(v.msg_id) + '"' +
-            (v.msg_id === pickId ? ' class="active"' : "") + ">v" + escapeHtml(String(v.version_no || "?")) +
-            (v.is_current ? "（当前）" : "") + "</button>";
-        }).join("") + "</div>"
-      : "";
+    const shown = vs.find(function (v) { return v.msg_id === state.convVerPick[g.round_id]; }) ||
+      vs.find(function (v) { return v.msg_id === g.current_msg_id; }) || vs.find(function (v) { return v.is_current; }) || vs[vs.length - 1];
+    const number = Number.isInteger(ordinal) && ordinal > 0 ? ordinal : 1;
     let refs = "";
     if (g.refs_old_versions && g.refs_old_versions.length) {
       refs = '<p class="kb-muted">本回合当时引用的旧版本：' + g.refs_old_versions.map(function (r) {
@@ -1552,23 +1622,31 @@
       refs = '<p class="kb-muted">当时引用的版本：不可确定</p>';
     }
     const user = g.user
-      ? '<p class="kb-muted">问 · <span class="kb-mono">' + escapeHtml(g.user.msg_id) + "</span> · " +
+      ? '<p class="kb-conv-message-meta">问 · <span class="kb-mono">' + escapeHtml(g.user.msg_id) + "</span> · " +
         escapeHtml(fmtTime(g.user.created_at, tz)) + '</p><pre class="kb-pre">' + escapeHtml(g.user.content) + "</pre>"
-      : '<p class="kb-muted">本回合没有 User 记录</p>';
-    let usage = '<div class="kb-block kb-usage"><h4>问句实际用量与执行</h4>';
+      : '<p class="kb-conv-empty">本回合没有 User 记录</p>';
+    let usage = '<section class="kb-conv-round-usage"><h5>本回合用量 · Token</h5>';
     if (g.actual_usage) {
       usage += '<p>问句已知小计 · '+(g.actual_usage.complete ? '已记录范围完整' : '覆盖不完整')+'</p>'+usageValues(g.actual_usage.known_subtotal);
       usage += '<p class="kb-muted">包含成功、失败、取消及未保存回答的真实执行；共享请求只计一次，真实重发分别计量。</p>';
     } else usage += '<p class="kb-muted">原问句执行关系未知或来源无法读取，不能从回答版本推断全部尝试或完整0。</p>';
+    usage += '</section><section class="kb-conv-executions"><h5>执行记录</h5>';
     (g.executions || []).forEach(ex=>{
       const id=escapeHtml(ex.exec_id);
       const button=hasPerm('问答明细') ? '<button class="kb-link kb-mono" type="button" data-conv-exec="'+id+'">'+id+'</button>' : '<span class="kb-mono">'+id+'</span>';
-      usage += '<p>'+button+' · '+escapeHtml(ex.exec_state || '状态未知')+' · '+(ex.assistant_msg_id ? '已保存回答' : '没有已保存回答')+' · '+(ex.complete ? '已记录范围完整' : '覆盖不完整')+'</p>'+usageValues(ex.known_subtotal);
+      const detail = hasPerm('问答明细') ? '<button class="kb-link kb-conv-execution-detail" type="button" data-conv-exec="'+id+'">查看执行详情</button>' : '';
+      usage += '<div class="kb-conv-execution"><div class="kb-conv-execution-head">'+button+'<span>'+escapeHtml(ex.exec_state || '状态未知')+'</span>'+badge(ex.assistant_msg_id ? '已保存回答' : '没有已保存回答', ex.assistant_msg_id ? 'ok' : 'warn')+badge(ex.complete ? '已记录范围完整' : '覆盖不完整', ex.complete ? 'muted' : 'warn')+detail+'</div>'+usageValues(ex.known_subtotal)+'</div>';
     });
+    if (!(g.executions || []).length) usage += '<p class="kb-muted">'+(g.executions_known ? '当前范围没有执行记录。' : '原问句执行关系未知或来源无法读取。')+'</p>';
     if (!hasPerm('问答明细')) usage += '<p class="kb-muted">执行详情需问答明细权限。</p>';
-    usage += '</div>';
-    return '<div class="kb-conv-round"><p class="kb-muted kb-mono">回合 ' + escapeHtml(g.round_id) + "</p>" +
-      user + usage + refs + tabs + (shown ? convVersionHtml(g, shown, tz) : '<p class="kb-muted">没有已保存的回答</p>') + "</div>";
+    usage += '</section>';
+    const answer = shown ? convVersionHtml(g, shown, tz) : '<section class="kb-conv-answer is-missing" aria-label="回答正文"><h5>回答正文</h5><p class="kb-conv-empty">没有已保存的回答</p></section>';
+    return '<article class="kb-conv-round" aria-label="第 ' + number + ' 回合"><header class="kb-conv-round-head">' +
+      '<span class="kb-conv-round-number" aria-hidden="true">' + String(number).padStart(2, '0') + '</span>' +
+      '<div class="kb-conv-round-heading"><h4>第 ' + number + ' 回合</h4>' + (g.user ? '<time>' + escapeHtml(fmtTime(g.user.created_at, tz)) + '</time>' : '') + '</div>' +
+      '<span class="kb-conv-round-id">回合 ' + escapeHtml(g.round_id) + '</span></header>' +
+      '<section class="kb-conv-question"><h5>用户问句</h5>' + user + '</section>' + answer + usage +
+      (refs ? '<section class="kb-conv-refs"><h5>历史引用说明</h5>' + refs + '</section>' : '') + '</article>';
   }
 
   function renderConvDetail(box) {
@@ -1579,19 +1657,23 @@
     const stateText = convStateBadge(inter) +
       (inter.busy ? ' <span class="kb-mono">' + escapeHtml(inter.running_exec_id || "") + "</span>" : "") +
       (inter.save_blocked ? ' <span class="kb-mono">' + escapeHtml(inter.blocked_exec_id || "") + "</span>" : "");
-    const head = '<div class="kb-pad">' +
-      '<p class="kb-mono" style="color:var(--accent)">' + escapeHtml(d.id) + "</p>" +
-      "<h3 style=\"margin:4px 0 8px;font-size:16px\">" + escapeHtml(d.title || "—") + "</h3>" +
+    const visibility = d.visibility === "hidden" ? badge("用户侧已移除（仅管理查阅）", "muted") : badge("用户可见", "ok");
+    const head = '<section class="kb-conv-overview" aria-label="会话概览">' +
+      '<div class="kb-conv-heading"><h3>' + escapeHtml(d.title || "—") + '</h3>' + visibility + stateText + '</div>' +
+      '<div class="kb-conv-summary"><span>' + escapeHtml(accountName(d)) + '</span><span>' + escapeHtml(d.round_count == null ? '回合数不可确定' : d.round_count + ' 个回合') + '</span><span>' + escapeHtml(tz) + '</span></div>' +
+      '<div class="kb-conv-summary"><span>最近消息 ' + escapeHtml(d.last_message_at ? fmtTime(d.last_message_at, tz) : '—') + '</span><span>创建时间 ' + escapeHtml(fmtTime(d.created_at, tz)) + '</span></div></section>';
+    const audit = '<section class="kb-conv-overview kb-conv-audit" aria-label="会话信息与总用量"><h4>会话信息与总用量</h4>' +
+      '<div class="kb-conv-meta">' + kv('会话 ID', '<span class="kb-mono">' + escapeHtml(d.id) + '</span>') +
       kv("账号", escapeHtml(accountName(d)) + ' <span class="kb-mono">' + escapeHtml(d.account_id || "") + "</span>") +
       kv("创建时间", escapeHtml(fmtTime(d.created_at, tz))) +
       kv("最近消息时间", escapeHtml(d.last_message_at ? fmtTime(d.last_message_at, tz) : "—")) +
       kv("逻辑回合数", escapeHtml(d.round_count == null ? "不可确定" : String(d.round_count))) +
-      kv("用户侧可见性", d.visibility === "hidden" ? badge("用户侧已移除（仅管理查阅）", "muted") : badge("用户可见", "ok")) +
+      kv("用户侧可见性", visibility) +
       kv("清空", escapeHtml(d.clear_count ? d.clear_count + " 次，最近 " + fmtTime(d.last_clear_at, tz) : "未发生")) +
-      kv("当前交互状态", stateText) +
+      kv("当前交互状态", stateText) + '</div>' +
       '<p class="kb-muted kb-list-note">只读查阅：不改原话、不代评价、不改默认版本、不处理忙碌或阻塞。时间：' + escapeHtml(tz) + "</p>" +
-      purgeBar(d) + '<p class="kb-muted">用量范围：全部源执行，按执行开始时间；数据截止 '+escapeHtml(fmtTime(d.usage_cutoff,tz))+'（'+escapeHtml(tz)+'）</p>'+usageSummaryHtml(d.actual_usage,'会话实际 LLM 用量',d.usage_error) +
-      (hasPerm('问答明细') ? '<button class="kb-btn" type="button" id="convUsageDrill">查看会话用量执行</button>' : '<p class="kb-muted">会话用量下钻需问答明细权限。</p>') + "</div>";
+      purgeBar(d) + '<div class="kb-conv-overview-usage"><p class="kb-muted">用量范围：全部源执行，按执行开始时间；数据截止 '+escapeHtml(fmtTime(d.usage_cutoff,tz))+'（'+escapeHtml(tz)+'）</p>'+usageSummaryHtml(d.actual_usage,'会话实际 LLM 用量',d.usage_error) +
+      (hasPerm('问答明细') ? '<button class="kb-btn" type="button" id="convUsageDrill">查看会话用量执行</button>' : '<p class="kb-muted">会话用量下钻需问答明细权限。</p>') + '</div></section>';
     let body = "";
     if (d.usage_error) body += '<div class="kb-pad"><p class="kb-err">'+escapeHtml(d.usage_error)+'</p></div>';
     if (d.legacy_note) {
@@ -1602,6 +1684,7 @@
     }
     const clears = d.clears || [];
     const rounds = d.rounds || [];
+    const roundNumbers = new Map(rounds.map(function (g, i) { return [g.round_id, i + 1]; }));
     for (let i = 0; i <= clears.length; i += 1) {
       const part = rounds.filter(function (g) { return g.segment === i; });
       let label = "";
@@ -1612,10 +1695,10 @@
       }
       if (!part.length && !label) continue;
       body += '<div class="kb-pad kb-conv-seg">' + (label ? '<p class="kb-conv-divider">' + escapeHtml(label) + "</p>" : "") +
-        (part.length ? part.map(function (g) { return convRoundHtml(g, tz); }).join("") : '<p class="kb-muted">这一段没有消息</p>') + "</div>";
+        (part.length ? part.map(function (g) { return convRoundHtml(g, tz, roundNumbers.get(g.round_id)); }).join("") : '<p class="kb-muted">这一段没有消息</p>') + "</div>";
     }
     if (!rounds.length && !d.legacy_note) body += '<div class="kb-pad">' + empty("这个会话还没有消息。") + "</div>";
-    box.innerHTML = head + body;
+    box.innerHTML = '<div class="kb-conv-detail">' + head + body + audit + '</div>';
     box.querySelectorAll("[data-conv-ver]").forEach(function (btn) {
       btn.onclick = function () {
         state.convVerPick[btn.getAttribute("data-conv-ver")] = btn.getAttribute("data-msg");
@@ -1629,6 +1712,7 @@
     });
     const usageDrill=document.getElementById('convUsageDrill');
     if (usageDrill) usageDrill.onclick=()=>openUsageExecutions(box,d.usage_query,{kind:'conv',id:d.id});
+    addInputDrill(box,d.id);
     bindPurge(box, d);
   }
 
@@ -2550,6 +2634,458 @@
     if (state.configTab==='test') session.load();
   }
 
+  // 独立于问答整包的编辑区。每次保存提交打开草稿时的修订号。
+  async function submitLexOperation(section,status,kind,body,current,refresh) {
+    const key='correction-operation:'+String(state.me?.id || state.me?.username || '');
+    sessionStorage.setItem(key,body.op_id);
+    async function show(receipt) {
+      if (!current()) return;
+      if (receipt.status==='success') {
+        sessionStorage.removeItem(key); await refresh(); setMsg('操作成功 · '+receipt.op_id);
+      } else if (receipt.status==='failed') {
+        sessionStorage.removeItem(key); status.textContent=receipt.result.message+' · '+receipt.op_id;
+      } else pending();
+    }
+    function pending() {
+      if (!current()) return;
+      status.textContent='结果待核对 · '+body.op_id;
+      const lookup=document.createElement('button');lookup.type='button';lookup.className='kb-btn';lookup.textContent='核对操作结果';
+      lookup.onclick=async()=>{
+        try {await show(await api('/config/correction/operations/'+encodeURIComponent(body.op_id)));}
+        catch(error){if(current())status.textContent='待核对 · '+body.op_id+' · '+error.message;}
+      };
+      section.append(lookup);
+    }
+    try {
+      const receipt=await api('/config/correction/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      await show(receipt);
+    } catch(error) {
+      if (error.status && error.status<500) {sessionStorage.removeItem(key);status.textContent=error.message;}
+      else pending();
+    }
+  }
+
+  async function loadCorrection(panel, rev) {
+    const token = {};
+    panel.loadToken = token;
+    const current = () => panel.isConnected && panel.loadToken === token && state.area === 'lexicon';
+    let view;
+    try { view = await api('/config/correction' + (rev == null ? '' : '?rev=' + encodeURIComponent(rev))); }
+    catch (error) {
+      if (current()) panel.innerHTML = pageHead('纠错词库', '') + '<p class="kb-err">' + escapeHtml(error.message) + '</p>';
+      return;
+    }
+    if (!current()) return;
+    state.lexDirty = false;
+    const vocabulary = view.vocabulary;
+    const editable = hasPerm('配置查看') && hasPerm('配置编辑') && rev == null;
+    const termFields = [
+      ['text','标准写法'],['term_id','词条 ID'],['domain','业务域'],['language','语言'],
+      ['features','适用功能','list'],['readings','读音索引','list'],['source','依据章节'],['enabled','启用词条','bool']
+    ];
+    const ruleFields = [
+      ['form','输入词形'],['target','目标标准词'],['rule_id','规则 ID'],['priority','优先级','number'],
+      ['strategy','匹配方式',{exact:'精确',alias:'合法别称',phonetic:'近音',fuzzy:'模糊',protect:'保护'}],
+      ['action','处置',{keep:'保留',auto:'自动采用',suggest:'仅建议'}],['scope','适用范围'],
+      ['requires','正向条件','list'],['excludes','排除条件','list'],['positives','正例','list'],['negatives','反例','list'],
+      ['source','依据章节'],['reviewed','已审核','bool'],['enabled','启用规则','bool']
+    ];
+    const paramFields = [
+      ['near_pairs','近音映射（如 z/zh）','list'],['threshold','相似度阈值','number'],
+      ['objects','业务对象','list'],['actions','动作槽位','list'],['amounts','金额问法','list'],['excludes','字面义排除','list']
+    ];
+    const sections = [{id:'entries',label:'词条与规则'},{id:'trials',label:'试跑与校验'},
+      {id:'versions',label:'版本记录'},{id:'settings',label:'运行设置'}];
+    const tools = '<div class="kb-lex-tools"><select data-lex-version aria-label="查看修订"></select><div data-lex-actions class="kb-actions"></div></div>';
+    panel.innerHTML = pageHead('纠错词库', '', tools) +
+      '<div class="kb-lex-context"><div data-lex-summary class="kb-lex-summary"></div><div class="kb-lex-feedback"><span role="status" data-lex-status></span></div></div>' +
+      pageTabs(sections, panel.lexTab || 'entries', 'lex-tab') +
+      '<section data-lex-pane="entries"><div class="kb-lex-list"><div class="kb-lex-searchbar"><label class="kb-lex-search">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>' +
+      '<input type="search" data-lex-search aria-label="搜索词条或规则" placeholder="搜索标准词、输入词形或 ID"></label>' +
+      '<select data-lex-filter aria-label="筛选内容类型"><option value="">全部类型</option><option value="terms">标准词</option><option value="rules">表达规则</option></select></div>' +
+      '<div data-lex-entries></div></div><datalist id="kbLexTargets"></datalist><datalist id="kbLexSources"></datalist></section>' +
+      '<section data-lex-pane="trials"></section><section data-lex-pane="versions"></section>' +
+      '<section data-lex-pane="settings"><section class="kb-card kb-pad"><h3>匹配参数</h3><div data-lex-params class="kb-form-grid"></div></section></section>';
+    const pane = id => panel.querySelector('[data-lex-pane="'+id+'"]');
+    function openTab(id) {
+      panel.lexTab = id;
+      panel.querySelectorAll('[data-lex-pane]').forEach(node=>{node.hidden=node.dataset.lexPane!==id;});
+      panel.querySelectorAll('[data-lex-tab]').forEach(btn=>{
+        const selected=btn.dataset.lexTab===id;
+        btn.classList.toggle('active',selected);
+        btn.setAttribute('aria-pressed',String(selected));
+      });
+    }
+    panel.querySelectorAll('[data-lex-tab]').forEach(btn=>{btn.onclick=()=>openTab(btn.dataset.lexTab);});
+    openTab(panel.lexTab || 'entries');
+    if (hasPerm('对话审计') && hasPerm('配置查看') && view.rev) {
+      api('/admin/input-corrections/source/'+view.rev).then(link=>{
+        if(!current())return;
+        const b=document.createElement('button');b.className='kb-btn';b.textContent='查看该修订的受控来源';
+        b.onclick=()=>{state.inputAudit={filters:{input_id:link.input_id,conversation_id:link.conv_id},pages:[]};
+          state.qaSeg='inputs';gotoArea('qa');};
+        pane('versions').append(b);
+      }).catch(()=>{});
+    }
+    const pick = panel.querySelector('[data-lex-version]');
+    pick.add(new Option('当前草稿',''));
+    for (let i=view.latest_rev;i>0;i--) pick.add(new Option('修订 ' + i,i));
+    pick.value = rev == null ? '' : String(rev);
+    pick.onchange = () => {
+      if (state.lexDirty && !window.confirm('放弃本页未保存的词库修改？')) { pick.value=rev == null ? '' : String(rev); return; }
+      loadCorrection(panel, pick.value === '' ? null : Number(pick.value));
+    };
+    const summary = panel.querySelector('[data-lex-summary]');
+    const liveVersion = view.release ?
+      '<details class="kb-lex-live-id"><summary title="查看生效版本标识">修订 '+escapeHtml(view.release.rev)+'</summary><code>'+escapeHtml(view.release.release_id)+'</code></details>' :
+      '<strong class="kb-lex-live unpublished">尚未发布</strong>';
+    summary.innerHTML = '<div><span>生效词库</span>'+liveVersion+'</div>' +
+      '<div><span>最新草稿</span><strong>修订 '+view.latest_rev+'</strong></div>' +
+      (rev == null ? '' : '<div><span>正在查看</span><strong>只读修订 '+rev+'</strong></div>');
+    const status = panel.querySelector('[data-lex-status]');
+    status.textContent = ['已保存', ...view.problems].join(' · ');
+    const opKey='correction-operation:'+String(state.me?.id || state.me?.username || '');
+    const pendingId=sessionStorage.getItem(opKey);
+    if(pendingId) {
+      const lookup=document.createElement('button');lookup.type='button';lookup.textContent='核对上次操作';
+      status.textContent='上次操作待核对 · '+pendingId;status.after(lookup);
+      lookup.onclick=async()=>{
+        try {
+          const receipt=await api('/config/correction/operations/'+encodeURIComponent(pendingId));
+          if(!current()) return;
+          if(receipt.status==='pending') {status.textContent='结果待核对 · '+pendingId;return;}
+          sessionStorage.removeItem(opKey);lookup.remove();
+          status.textContent=(receipt.status==='success'?'上次操作已生效':receipt.result.message)+' · '+pendingId;
+        } catch(error){status.textContent='待核对 · '+pendingId+' · '+error.message;}
+      };
+    }
+    function dirty() { state.lexDirty = true; status.textContent = '有未保存修改'; }
+    let hintNumber = 0;
+    function refreshFieldOptions(key) {
+      const options = new Map();
+      if (key === 'target') {
+        for (const term of vocabulary.terms) {
+          if (term.term_id && term.enabled !== false) options.set(term.term_id, term.text || term.term_id);
+        }
+      } else {
+        for (const entry of [...vocabulary.terms, ...vocabulary.rules]) {
+          if (entry.source && !options.has(entry.source)) options.set(entry.source, entry.text || entry.form || entry.source);
+        }
+      }
+      const list = panel.querySelector(key === 'target' ? '#kbLexTargets' : '#kbLexSources');
+      list.replaceChildren(...Array.from(options, ([value, label]) => new Option(label, value)));
+    }
+    function fields(container, spec, row, stable, onEdit, type) {
+      let sourceNote;
+      spec.forEach(([key,label,kind]) => {
+        const wrap = document.createElement('label');
+        const caption = document.createElement('span');
+        wrap.className = 'kb-field';
+        wrap.dataset.lexControl = key;
+        caption.className = 'kb-lex-caption';
+        caption.textContent = label;
+        wrap.append(caption);
+        let field;
+        if (typeof kind === 'object') {
+          field = document.createElement('select');
+          Object.entries(kind).forEach(([value,text]) => field.add(new Option(text,value)));
+        } else {
+          field = document.createElement(kind === 'list' ? 'textarea' : 'input');
+          if (kind === 'number') { field.type = 'number'; field.step = 'any'; }
+          if (kind === 'bool') {
+            field.type = 'checkbox';
+            wrap.classList.add('kb-lex-check');
+          }
+        }
+        if (key === 'source' || key === 'target') {
+          field.setAttribute('list', key === 'target' ? 'kbLexTargets' : 'kbLexSources');
+          field.addEventListener('focus', () => refreshFieldOptions(key));
+        }
+        if (key === 'target') field.placeholder = '选择已有标准词，或输入词条 ID';
+        field.dataset.lexField = key;
+        if (kind === 'bool') field.checked = row[key] !== false && Boolean(row[key]);
+        else field.value = kind === 'list' ? (row[key] || []).join('\n') : row[key] ?? '';
+        field.disabled = !editable || (stable && (key === 'term_id' || key === 'rule_id'));
+        field.oninput = () => {
+          row[key] = kind === 'bool' ? field.checked : kind === 'number' ? field.valueAsNumber :
+            kind === 'list' ? field.value.split('\n').map(x => x.trim()).filter(Boolean) : field.value;
+          dirty();
+          if (onEdit) onEdit();
+          if (key === 'source') field.removeAttribute('aria-invalid');
+          if ((key === 'action' || key === 'enabled') && sourceNote) sourceNote();
+        };
+        if (kind === 'bool') wrap.prepend(field);
+        else wrap.append(field);
+        if (key === 'scope' || key === 'source') wrap.classList.add('kb-lex-wide');
+        if (key === 'source') {
+          const badge = document.createElement('small'), hint = document.createElement('small');
+          badge.className = 'kb-lex-requirement';
+          caption.append(badge);
+          hint.id = 'kbLexSourceHint' + (++hintNumber);
+          caption.id = 'kbLexSourceLabel' + hintNumber;
+          hint.className = 'kb-lex-help';
+          field.setAttribute('aria-labelledby', caption.id);
+          field.setAttribute('aria-describedby', hint.id);
+          field.required = type === 'terms';
+          field.placeholder = '选择已用章节，或粘贴文档路径#小节';
+          sourceNote = () => {
+            const auto = type === 'rules' && row.action === 'auto' && row.enabled !== false;
+            badge.textContent = type === 'terms' ? '必填' : auto ? '发布前必填' : '选填';
+            hint.textContent = type === 'terms' ? '填写定义这个标准词的业务文档章节，供编辑和发布时核对。' :
+              auto ? '自动改写需有章节依据，发布前还要完成审核并提供正例、反例。' :
+              row.action === 'auto' ? '规则已停用。再次启用并发布时，需要章节依据、审核和正反例。' :
+              '仅建议或保留原词时，关联目标标准词即可，章节可留空。';
+          };
+          sourceNote();
+          wrap.append(hint);
+        }
+        container.append(wrap);
+      });
+    }
+    const entries=panel.querySelector('[data-lex-entries]');
+    const search=panel.querySelector('[data-lex-search]');
+    const filter=panel.querySelector('[data-lex-filter]');
+    const savedRows = new Set([...vocabulary.terms, ...vocabulary.rules]);
+    const domainNames={recharge:'充值',coupon:'券类',payout:'提现',vip:'VIP'};
+    function showEntries(openRow) {
+      entries.replaceChildren();
+      const query=search.value.trim().toLowerCase();
+      for (const [type,label,spec] of [['terms','标准词',termFields],['rules','表达规则',ruleFields]]) {
+        if (filter.value && filter.value!==type) continue;
+        const rows=vocabulary[type];
+        const matches=rows.filter(row => !query || [row.text,row.form,row.term_id,row.rule_id,row.target].some(x=>x && x.toLowerCase().includes(query)));
+        if (query && !matches.length) continue;
+        const group=document.createElement('section');
+        group.className='kb-lex-group';
+        const header=document.createElement('header');
+        header.innerHTML='<h3>'+label+' <span>'+matches.length+'</span></h3>';
+        if (editable) addButton(type==='terms'?'新增标准词':'新增规则',()=>{
+          const row=type==='terms'?{enabled:true,language:'zh'}:{enabled:true,reviewed:false,strategy:'exact',action:'suggest',priority:0};
+          rows.push(row);search.value='';dirty();showEntries(row);
+          entries.querySelector('details[open] input')?.focus();
+        },header);
+        group.append(header); entries.append(group);
+        if (matches.length) {
+          const columns=document.createElement('div');columns.className='kb-lex-columns';
+          columns.innerHTML='<span>'+(type==='terms'?'标准写法':'输入词形')+'</span><span>'+(type==='terms'?'词条 ID':'规则 ID')+
+            '</span><span>'+(type==='terms'?'业务域':'处置与目标词')+'</span><span>状态</span>';
+          group.append(columns);
+        }
+        if (!matches.length) group.insertAdjacentHTML('beforeend',empty('暂无'+label));
+        matches.forEach(row => {
+          const details=document.createElement('details'), summary=document.createElement('summary');
+          const describe = () => {
+            const target=type==='rules' && vocabulary.terms.find(term=>term.term_id===row.target);
+            const meta=type==='terms'?(domainNames[row.domain] || row.domain):[{suggest:'仅建议',auto:'自动采用',keep:'保留'}[row.action],target?.text || row.target].filter(Boolean).join(' · ');
+            summary.innerHTML='<b class="kb-lex-name">'+escapeHtml(row.text || row.form || '新建'+label)+'</b><code class="kb-lex-id">'+
+              escapeHtml(row.term_id || row.rule_id || '—')+'</code><span class="kb-lex-meta">'+(meta && type==='terms'?'<small>业务域 · </small>':'')+escapeHtml(meta || '—')+
+              '</span><span class="kb-lex-state'+(row.enabled===false?' off':'')+'">'+(row.enabled===false?'已停用':'已启用')+'</span>';
+          };
+          describe(); details.append(summary);
+          const grid=document.createElement('div'); grid.className='kb-form-grid kb-lex-editor';details.append(grid);
+          function openFields() {
+            if(details.open && !grid.childElementCount) fields(grid,spec,row,savedRows.has(row),describe,type);
+          }
+          details.open = row === openRow || Boolean(query && matches.length===1);
+          details.ontoggle=openFields; openFields(); group.append(details);
+        });
+      }
+      if (!entries.childElementCount) entries.innerHTML=empty('没有匹配的词条或规则');
+    }
+    const actions=panel.querySelector('[data-lex-actions]');
+    function addButton(label,click,parent=actions) {
+      const button=document.createElement('button'); button.type='button'; button.className='kb-btn';
+      button.textContent=label; button.onclick=click; parent.append(button); return button;
+    }
+    search.oninput=filter.onchange=()=>showEntries();
+    showEntries(); fields(panel.querySelector('[data-lex-params]'),paramFields,vocabulary.params,false);
+    const validation=document.createElement('p'); validation.className='kb-lex-validation';pane('trials').append(validation);
+    validation.textContent=view.validation ? '修订 '+view.rev+' 必测'+(view.validation.passed?'通过':'未通过')+' · '+
+      view.validation.checks.map(c=>c.name+' '+(c.passed?'✓':'×')).join('，') : '本修订尚无必测结果';
+    if (canDebug() && view.rev>0) {
+      const group=document.createElement('section'); group.className='kb-card kb-pad';
+      group.innerHTML='<h3>草稿试跑 · 修订 '+view.rev+'</h3><label class="kb-field">合成问句<textarea data-lex-query></textarea></label>' +
+        '<details><summary>添加合成上下文</summary><label class="kb-field">最多三条完整回合（JSON 数组）<textarea data-lex-history></textarea></label></details><div data-trial-buttons class="kb-actions"></div><div data-trial-results></div>';
+      pane('trials').append(group);
+      for (const [mode,label] of [['free','自由试一句'],['suite','运行发布必测']]) {
+        const btn=document.createElement('button'); btn.type='button';btn.className='kb-btn';btn.textContent=label; group.querySelector('[data-trial-buttons]').append(btn);
+        btn.onclick=async()=>{
+          if(state.lexDirty) { status.textContent='先保存词库修改再试跑'; return; }
+          btn.disabled=true;
+          try {
+            const history=group.querySelector('[data-lex-history]').value.trim();
+            const run=await api('/config/correction/trials',{method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({mode,rev:view.rev,query:group.querySelector('[data-lex-query]').value,history:history?JSON.parse(history):[]})});
+            if(!current()) return;
+            const results=group.querySelector('[data-trial-results]'); results.replaceChildren();
+            for(const item of run.tests) {
+              const info=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('pre');
+              title.textContent=item.name+' · '+(item.passed?'通过':'未通过'); body.textContent=JSON.stringify(item,null,2); info.append(title,body);results.append(info);
+            }
+            status.textContent='试跑 '+run.run_id+' · 修订 '+run.rev;
+            if(mode==='suite') validation.textContent='修订 '+run.rev+' 必测'+(run.passed?'通过':'未通过');
+          } catch(error) {status.textContent=error.message;}
+          finally {btn.disabled=false;}
+        };
+      }
+    }
+    const canPublishLex=hasPerm('配置查看') && hasPerm('配置发布') && hasPerm('Prompt查看');
+    const settingsBox=document.createElement('section'); settingsBox.className='kb-card kb-pad';
+    const settingsTitle=document.createElement('h3');settingsTitle.textContent='纠错运行设置'; settingsBox.append(settingsTitle);pane('settings').prepend(settingsBox);
+    async function showSettings(){
+      const settings=await api('/config/correction/settings');
+      if(!current()) return;
+      settingsBox.replaceChildren(settingsTitle);
+      for(const [name,label] of [['enabled','新输入检测开关'],['wait_hours','确认卡默认时长（小时）']]) {
+        const setting=settings[name],row=document.createElement('div'),title=document.createElement('h5');
+        row.className='kb-lex-setting';title.textContent=label;
+        const copy=document.createElement('div');copy.className='kb-lex-setting-copy';
+        const values=document.createElement('p');
+        values.textContent='生效值 '+setting.value+' · 拟变更值 '+setting.draft+' · 修订 '+setting.rev+
+          (setting.actor?' · '+setting.actor+' · '+setting.changed_at:'');copy.append(title,values);row.append(copy);
+        const edit=document.createElement('input');edit.setAttribute('aria-label',label+'拟变更值');
+        if(name==='enabled') {edit.type='checkbox';edit.checked=setting.draft;} else {edit.type='number';edit.step='any';edit.value=setting.draft;}
+        edit.disabled=!hasPerm('配置编辑');row.append(edit);
+        for(const [path,text,allowed] of [['save','保存设置草稿',hasPerm('配置编辑')],['apply','使该项生效',canPublishLex]]) {
+          if(!allowed) continue;
+          const button=document.createElement('button');button.type='button';button.className='kb-btn';button.textContent=text;
+          button.disabled=path==='apply' && setting.rev===setting.live_rev;
+          button.onclick=async()=>{
+            if(path==='apply' && !window.confirm(label+'：'+setting.value+' → '+setting.draft+'，用于之后的新输入。')) return;
+            const payload={op_id:crypto.randomUUID(),name,expected_rev:setting.rev};
+            if(path==='save') payload.value=name==='enabled'?edit.checked:edit.value===''?null:Number(edit.value);
+            button.disabled=true;
+            try {await submitLexOperation(row,status,'settings/'+path,payload,current,showSettings);}
+            finally {button.disabled=false;}
+          };row.append(button);
+        }
+        settingsBox.append(row);
+      }
+    }
+    showSettings().catch(error=>{if(current()) settingsBox.append(document.createTextNode(error.message));});
+    if (canPublishLex && view.rev>0) {
+      const section=document.createElement('section'); section.className='kb-card kb-pad';
+      const reviewBtn=document.createElement('button'); reviewBtn.type='button';reviewBtn.className='kb-btn';
+      reviewBtn.textContent='审阅词库发布'; section.innerHTML='<h3>发布当前修订</h3>';section.append(reviewBtn); pane('versions').append(section);
+      reviewBtn.onclick=async()=>{
+        if(state.lexDirty) {status.textContent='请先保存词库草稿';return;}
+        let review;
+        try { review=await api('/config/correction/review?rev='+view.rev); }
+        catch(error) { status.textContent=error.message;return; }
+        if(!current()) return;
+        section.replaceChildren();
+        const title=document.createElement('h4'); title.textContent='审阅修订 '+review.rev;section.append(title);
+        const diff=document.createElement('pre');
+        diff.textContent=review.diffs.map(d=>d.id+'：'+JSON.stringify(d.before)+' → '+JSON.stringify(d.after)).join('\n') || '没有差异';
+        section.append(diff);
+        const checks=document.createElement('p');
+        checks.textContent=review.validation ? review.validation.checks.map(c=>c.name+' '+(c.passed?'✓':'×')).join('，') : '缺少本修订必测结果';
+        section.append(checks);
+        const reason=document.createElement('input'); reason.placeholder='发布说明';reason.setAttribute('aria-label','发布说明');section.append(reason);
+        const commit=document.createElement('button');commit.type='button';commit.className='kb-btn primary';commit.textContent='确认发布词库';section.append(commit);
+        commit.disabled=!review.validation?.passed || review.problems.length>0 || review.rev!==view.latest_rev;
+        commit.onclick=async()=>{
+          if(!reason.value.trim()) {status.textContent='请填写发布说明';return;}
+          commit.disabled=true;
+          const opId=crypto.randomUUID(),body={op_id:opId,rev:review.rev,expected_release:review.active?.release_id || null,reason:reason.value};
+          await submitLexOperation(section,status,'publish',body,current,()=>loadCorrection(panel));
+        };
+      };
+    }
+    if (view.release) {
+      const versions=document.createElement('section');versions.className='kb-card kb-pad';
+      const show=document.createElement('button');show.type='button';show.className='kb-btn';show.textContent='查看已发布词库';versions.innerHTML='<h3>已发布版本</h3>';versions.append(show);pane('versions').append(versions);
+      show.onclick=async()=>{
+        try {
+          const list=await api('/config/correction/versions');
+          if(!current()) return;
+          const heading=document.createElement('h3');heading.textContent='已发布版本';versions.replaceChildren(heading);
+          for(const row of list) {
+            const line=document.createElement('div');line.className='kb-lex-release';
+            const info=document.createElement('div');info.className='kb-lex-release-info';
+            const version=document.createElement('strong');version.textContent='修订 '+row.rev;
+            const ident=document.createElement('code');ident.textContent=row.release_id;
+            const date=document.createElement('time');date.dateTime=row.created_at;date.textContent=fmtTime(row.created_at);
+            const buttons=document.createElement('div');buttons.className='kb-actions';
+            info.append(version,ident);line.append(info,date,buttons);
+            addButton('查看快照',()=>{if(!state.lexDirty || window.confirm('放弃未保存的词库修改？')) loadCorrection(panel,row.rev);},buttons);
+            if(canPublishLex && view.release.release_id!==row.release_id) {
+              const revert=document.createElement('button');revert.type='button';revert.className='kb-btn';revert.textContent='比较并回退';
+              revert.onclick=async()=>{
+                if(state.lexDirty) {status.textContent='请先处理未保存修改';return;}
+                const comparison=await api('/config/correction/review?rev='+row.rev);
+                if(!current()) return;
+                const detail=document.createElement('section'),head=document.createElement('h4'),diff=document.createElement('pre');
+                detail.className='kb-lex-review';
+                head.textContent='回退到修订 '+row.rev+'，替换当前词库草稿修订 '+view.latest_rev;
+                diff.textContent=comparison.diffs.map(d=>d.id+'：'+JSON.stringify(d.before)+' → '+JSON.stringify(d.after)).join('\n');
+                const reason=document.createElement('input');reason.placeholder='回退原因';reason.setAttribute('aria-label','回退原因');
+                const confirm=document.createElement('button');confirm.type='button';confirm.textContent='确认回退并替换词库草稿';
+                const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消回退';cancel.onclick=()=>detail.remove();
+                const actions=document.createElement('div');actions.className='kb-actions';
+                cancel.className='kb-btn';confirm.className='kb-btn danger';actions.append(cancel,confirm);
+                detail.append(head,diff,reason,actions);line.after(detail);
+                confirm.onclick=async()=>{
+                  if(!reason.value.trim()) {status.textContent='请填写回退原因';return;}
+                  confirm.disabled=true;
+                  await submitLexOperation(detail,status,'rollback',{op_id:crypto.randomUUID(),target:row.release_id,reason:reason.value,
+                    expected_release:view.release.release_id,expected_rev:view.latest_rev,replace_draft:true},current,()=>loadCorrection(panel));
+                };
+              };buttons.append(revert);
+            }
+            versions.append(line);
+          }
+        } catch(error) {status.textContent=error.message;}
+      };
+    }
+    if (!view.release) pane('versions').insertAdjacentHTML('beforeend',empty('尚无已发布版本'));
+    if (editable) {
+      if (!vocabulary.terms.length && !vocabulary.rules.length) {
+        const seed=addButton('载入首发草稿',async()=>{
+          try {
+            const template=await api('/config/correction/first-draft');
+            if (!current() || vocabulary.terms.length || vocabulary.rules.length) return;
+            vocabulary.terms.push(...template.terms); vocabulary.rules.push(...template.rules);
+            dirty(); showEntries(); seed.hidden=true;
+          } catch(error) { status.textContent=error.message; }
+        });
+      }
+      const save=addButton('保存词库草稿',async()=>{
+        const missingSource=vocabulary.terms.find(term=>!term.source?.trim());
+        if (missingSource) {
+          openTab('entries');search.value='';
+          if (filter.value==='rules') filter.value='terms';
+          showEntries(missingSource);
+          const sourceField=entries.querySelector('details[open] [data-lex-field="source"]');
+          sourceField.setAttribute('aria-invalid','true');
+          status.textContent='请为「'+(missingSource.text || missingSource.term_id || '新标准词')+'」填写依据章节，再保存草稿。';
+          sourceField.focus();
+          return;
+        }
+        save.disabled=true;
+        try {
+          const result=await api('/config/correction',{method:'PUT',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({expected_rev:view.rev,vocabulary})});
+          if (current()) { state.lexDirty=false; await loadCorrection(panel); }
+        } catch (error) {
+          if (current()) {
+            status.textContent=error.message;
+            if (error.status===409) {
+              const latest=await api('/config/correction');
+              if (current()) {
+                const diff=document.createElement('details'), heading=document.createElement('summary'), body=document.createElement('pre');
+                heading.textContent='查看最新修订 '+latest.rev; body.textContent=JSON.stringify(latest.vocabulary,null,2);
+                diff.append(heading,body); status.append(diff);
+              }
+            }
+          }
+        } finally { save.disabled=false; }
+      });
+      save.classList.add('primary');
+    }
+  }
+
   function configColumns(cfg) {
     const edit = cfg.editable || {};
     const visible = cfg.visible || {};
@@ -2591,7 +3127,8 @@
       '<div data-config-panel="prompts" class="kb-config-editor">' + configPromptEditorHtml(cfg) + '</div>' +
       '<div data-config-panel="test" class="kb-config-editor">' + configTestHtml(cfg) + '</div>' +
       '<div data-config-panel="versions" class="kb-config-editor"><section class="kb-card kb-version-workspace">' +
-      configVersionsHtml(cfg) + '</section></div></form>' + (canDebug() ? '<section id="cfgDebugPanel" hidden></section>' : '');
+      configVersionsHtml(cfg) + '</section></div></form>' +
+      (canDebug() ? '<section id="cfgDebugPanel" hidden></section>' : '');
   }
 
   function poolText(items) {
@@ -3131,6 +3668,7 @@
     login_success:'登录成功', login_fail:'登录失败', logout:'退出登录',
     create_account:'创建账号', enable_account:'启用账号', disable_account:'禁用账号', change_role:'修改账号角色',
     create_role:'创建角色', change_role_perms:'修改角色权限', unlock:'登录解锁',
+    correction_edit:'保存词库草稿', correction_trial:'词库试跑', correction_publish:'发布纠错词库', correction_rollback:'回退纠错词库', correction_setting_save:'保存纠错设置', correction_setting_apply:'生效纠错设置',
     config_update:'保存配置草稿', config_publish:'发布配置', config_rollback:'回退配置',
     tls_upload:'保存证书', tls_enable:'启用 HTTPS', tls_disable:'关闭 HTTPS',
     sensitive_read:'查看受控内容', test_start:'开始隔离测试', test_cancel:'取消隔离测试', purge_conversation:'实际删除会话', issue_create:'创建问题', issue_update:'更新问题', issue_note:'追加问题记录'
@@ -3169,7 +3707,7 @@
     const field = function (name, label, placeholder) { return '<label class="kb-field"><span>' + label + '</span><input name="' + name + '" value="' + escapeHtml(f[name] || '') + '" placeholder="' + placeholder + '"' + (name === 'action' ? ' list="auditActions"' : '') + '></label>'; };
     const advanced = ['object','object_type','op_id'].some(function (key) { return f[key]; });
     const tools = '<form id="auditFilter" class="kb-card kb-pad kb-audit-filter"><div class="kb-filter-row">' +
-      field('actor','操作者','输入账号') + field('action','动作','选择或输入动作代码') +
+      field('actor','操作者','输入账号') + field('action','动作','选择或输入动作代码') + field('since','开始日期','YYYY-MM-DD') + field('until','截止日期','YYYY-MM-DD') +
       '<datalist id="auditActions">' + Object.keys(AUDIT_ACTIONS).map(function (key) { return '<option value="' + key + '">' + AUDIT_ACTIONS[key] + '</option>'; }).join('') + '</datalist>' +
       '<label class="kb-field"><span>结果</span><select name="result">' + resultOpts.map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === (f.result || '') ? ' selected' : '') + '>' + o[1] + '</option>';
@@ -3182,7 +3720,7 @@
     document.getElementById('auditFilter').onsubmit = function (ev) {
       ev.preventDefault();
       const data = new FormData(ev.target), filters = {};
-      ['action','actor','result','object','object_type','op_id'].forEach(function (key) { filters[key] = String(data.get(key) || '').trim(); });
+      ['action','actor','result','object','object_type','op_id','since','until'].forEach(function (key) { filters[key] = String(data.get(key) || '').trim(); });
       state.audit = {filters:filters};
       pageAudits();
     };
@@ -3775,7 +4313,7 @@
   }
 
   window.addEventListener("beforeunload", function (e) {
-    if (!state.configDirty && !state.roleDirty) return;
+    if (!state.configDirty && !state.roleDirty && !state.lexDirty) return;
     e.preventDefault();
     e.returnValue = "";
   });
@@ -3823,10 +4361,42 @@
       return;
     }
     els.user.textContent = state.me.username || "";
-    renderNav();
+    showRequestedArea();
     loadHealth().catch(function () { /* 健康灯失败不挡住工作区 */ });
-    showArea();
   }
+
+  function showRequestedArea() {
+    const linkedLexicon = wantsLexicon();
+    if (linkedLexicon) state.area = 'lexicon';
+    const denied = linkedLexicon && !areaVisible('lexicon');
+    renderNav(denied);
+    if (denied) {
+      els.main.classList.remove('is-fit');
+      els.main.innerHTML = pageHead('纠错词库', '') + '<p class="kb-err">查看纠错词库需要「配置查看」权限。</p>';
+    } else showArea();
+  }
+
+  let permissionRead=0;
+  async function checkReturnedPermissions() {
+    if(document.hidden || !state.me)return;
+    const serial=++permissionRead;
+    try{
+      const live=await api('/auth/me');
+      if(serial!==permissionRead)return;
+      const before=state.me;
+      if(live.id===before.id && live.is_super===before.is_super &&
+         JSON.stringify((live.permissions||[]).slice().sort())===JSON.stringify((before.permissions||[]).slice().sort()))return;
+      state.me=live;
+      state.lexDirty=false;
+      state.inputAudit=null;state.qaItems=[];state.qaList=null;state.qaId='';state.qaQ='';
+      state.convList=null;state.convDetail=null;state.fbList=null;state.audit=null;state.debugSource=null;
+      document.getElementById('kbDrawer')?.remove();els.main.replaceChildren();
+      if(!hasPerm('进管理模块')){els.nav.replaceChildren();els.main.textContent='没有权限';return;}
+      showRequestedArea();
+    }catch(error){if(error.status===401 || error.status===403)els.main.replaceChildren();}
+  }
+  window.addEventListener('focus',checkReturnedPermissions);
+  document.addEventListener('visibilitychange',checkReturnedPermissions);
 
   boot();
 })();

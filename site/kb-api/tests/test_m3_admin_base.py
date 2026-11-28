@@ -329,7 +329,10 @@ def test_a04_csrf_origin_check(harness, monkeypatch):
     assert evil.status_code == 403 and evil.json()["code"] == "csrf_rejected"
     ref = client.post("/api/kb/admin/unlock", json={"username": "x"}, headers={"Referer": "https://evil.example/a"})
     assert ref.status_code == 403
-    same = client.post("/api/kb/admin/unlock", json={"username": "x"}, headers={"Origin": "http://testserver:18768"})
+    # 完整来源匹配；同一主机的不同端口也属于跨源。
+    other_port = client.post("/api/kb/admin/unlock", json={"username": "x"}, headers={"Origin": "http://testserver:18768"})
+    assert other_port.status_code == 403 and other_port.json()["code"] == "csrf_rejected"
+    same = client.post("/api/kb/admin/unlock", json={"username": "x"}, headers={"Origin": "http://testserver"})
     assert same.status_code == 200
     assert client.post("/api/kb/admin/unlock", json={"username": "x"}).status_code == 200
     assert client.post("/api/kb/admin/unlock", json={"username": "x"}, headers={"Origin": "null"}).status_code == 403

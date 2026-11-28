@@ -7,15 +7,16 @@ const path = require('node:path');
 // Real qa.js with controlled network and minimal DOM; visual layout is checked in a browser.
 function harness(history = null) {
   const elements = new Map(), clicks = [], requests = [];
-  let stream, requestBody;
+  let stream, input;
   function el(id) {
     if (!elements.has(id)) elements.set(id, {
-      id, innerHTML:'', textContent:'', hidden:false, value:'', disabled:false,
+      id, innerHTML:'', textContent:'', hidden:false, value:'', disabled:false, dataset:{},
       scrollTop:0, scrollHeight:100, clientHeight:100, style:{}, events:{},
       classList:{add(){},remove(){},toggle(){},contains(){return false;}},
       addEventListener(name, fn){this.events[name]=fn;}, setAttribute(){},
       querySelector(){return null;},querySelectorAll(){return [];},contains(){return false;},
-      appendChild(){}, insertAdjacentHTML(_position, html){this.innerHTML += html;}, focus(){}, remove(){}
+      append(){},appendChild(){},replaceChildren(...nodes){this.children=nodes;},
+      insertAdjacentHTML(_position, html){this.innerHTML += html;}, focus(){}, remove(){}
     });
     return elements.get(id);
   }
@@ -27,10 +28,20 @@ function harness(history = null) {
     if (url.endsWith('/heatmap')) return response({items:[]});
     if (url.endsWith('/answer-history')) return response(history || {authoritative:false,messages:[]});
     if (url.endsWith('/conversations')) return response({items:[{id:'c1',title:'测试',messages:[]}]});
-    if (url.endsWith('/ask')) {
-      requestBody = JSON.parse(opts.body);
-      return {ok:true,status:200,body:new ReadableStream({start(c){stream=c;}})};
+    if (url.endsWith('/inputs') && opts.method==='POST') {
+      const sent=JSON.parse(opts.body);
+      input={input_id:'input-1',conversation_id:'c1',state:'finalized',raw_text:sent.query,spans:[],
+        revision:{input_revision_id:'revision-1',effective_text:sent.query}};
+      return response(input);
     }
+    if (url.endsWith('/inputs/input-1/accept')) {
+      input={...input,state:'accepted',user_msg_id:'user-1',exec_id:'exec-1'};
+      return response({exec_id:input.exec_id});
+    }
+    if (url.endsWith('/inputs/input-1')) return response(input);
+    if (url.endsWith('/rounds/exec-1/stream')) return {
+      ok:true,status:200,headers:{get:()=>'text/event-stream'},body:new ReadableStream({start(c){stream=c;}})
+    };
     return response({ok:true});
   }
   const doc = {
@@ -47,7 +58,7 @@ function harness(history = null) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../qa.js'),'utf8'),context);
   return {win,el,requests,async start(){await flush();el('qaInput').value='VIP 保级规则';el('qaSend').events.click();await flush();},
     event(name,data){stream.enqueue(new TextEncoder().encode('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n'));},
-    end(){stream.close();},exec(){return requestBody.round_id;},
+    end(){stream.close();},exec(){return input.exec_id;},
     click(selector,attrs){const node={getAttribute:key=>attrs[key]};const ev={target:{closest:q=>q===selector?node:null},stopPropagation(){}};clicks.forEach(fn=>fn(ev));}
   };
 }

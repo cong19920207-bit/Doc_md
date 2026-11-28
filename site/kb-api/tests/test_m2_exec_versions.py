@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.business_flow_app import business_flow_app
 
 from app import main, msg_store
 from app.auth_store import ROLE_USER_ID, AuthStore, MemoryAuthRepo
@@ -115,7 +116,7 @@ def env(monkeypatch):
     monkeypatch.setattr(main, "_fail_type", lambda *a, **k: None)
     monkeypatch.setattr(main, "SAVE_RETRY_DELAYS", (0.0, 0.0))
     monkeypatch.setattr(main, "_PENDING_REPLIES", {})
-    with TestClient(main.app) as client:
+    with TestClient(business_flow_app()) as client:
         assert client.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
         yield {"client": client, "convs": convs, "msgs": msgs, "logs": logs, "pipe": pipe}
 
@@ -148,14 +149,14 @@ def _ask(client, conv_id, query, crid=None, **extra):
     if crid:
         body["client_request_id"] = crid
     body.update(extra)
-    return _events(client.post("/api/kb/ask", json=body).text)
+    return _events(client.post("/api/kb/test/accepted-flow", json=body).text)
 
 
 def _refresh(client, conv_id, logical_round_id, crid=None):
     body = {"conversation_id": conv_id, "op_type": "refresh", "logical_round_id": logical_round_id, "query": "忽略"}
     if crid:
         body["client_request_id"] = crid
-    return _events(client.post("/api/kb/ask", json=body).text)
+    return _events(client.post("/api/kb/test/accepted-flow", json=body).text)
 
 
 def _assistants(msgs, cid, round_id):
@@ -423,7 +424,7 @@ def test_q09_all_retries_fail_blocks_conversation_then_retry_save(env, monkeypat
     assert client.get(f"/api/kb/conversations/{cid}").json()["saveBlockedExecId"] == done["exec_id"]
 
     pipe.calls.clear()
-    device_b = TestClient(main.app)
+    device_b = TestClient(business_flow_app())
     assert device_b.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
     err = _last(_ask(device_b, cid, "抢发", "qa-101"), "error")
     assert err["type"] == "save_blocked" and err["blocked_exec_id"] == done["exec_id"]

@@ -212,7 +212,7 @@ class MemoryTool:
 
     def scope_rows(self, scope: MemoryScope) -> list[dict]:
         """本轮有效历史：清空边界之后、本轮快照之前、不含本回合（C22）。"""
-        rows = self.msgs.effective_messages(scope.conv_id)
+        rows = self.msgs.business_rows(self.msgs.effective_messages(scope.conv_id))
         return [
             r for r in rows
             if int(r["seq"]) < int(scope.before_seq) and r["round_id"] != scope.exclude_round_id
@@ -235,6 +235,8 @@ class MemoryTool:
             "time": local_text(row.get("created_at")), "time_reliable": row.get("source") != MIGRATED_LIMITED,
             "source": row.get("source") or "live", "total_chars": len(text),
         }
+        if row.get("input_revision_id"):
+            view.update(input_revision_id=row["input_revision_id"],text_source=row.get("text_source") or "revision")
         if len(text) <= MAX_MSG_CHARS:
             return dict(view, text=text, completeness="full", range=[0, len(text)])
         start = 0
@@ -316,7 +318,7 @@ class MemoryTool:
         return item
 
     async def _recall(self, scope: MemoryScope, rows: list[dict], query: str, win: dict | None) -> dict:
-        pool = [r for r in rows if indexable(r) and _in_window(r, win)]
+        pool = [r for r in rows if indexable(r) and _in_window(r, win) and (r["role"]=="user" or r.get("is_current",1))]
         by_id = {r["id"]: r for r in pool}
         kw = [r["id"] for r in keyword_hits(query, pool)]
         channels = {"keyword": "ok", "vector": "not_connected"}
@@ -379,7 +381,7 @@ class MemoryTool:
             return None
         if int(row["seq"]) >= int(scope.before_seq) or row["round_id"] == scope.exclude_round_id:
             return None
-        return row
+        return self.msgs.business_rows([row])[0]
 
     # ---------- STEP-Q20：回看与旧版本 ----------
 
@@ -389,6 +391,24 @@ class MemoryTool:
             return []
         groups, order = self._rounds(self.scope_rows(scope))
         return [self._round_view(groups[r]) for r in order if r in set(round_ids)]
+
+    def quoted_views(self,scope,round_ids,original=False):
+        views=self.round_views(scope,round_ids)
+        if not original or not self._accessible(scope):
+            return views
+        for view in views:
+            for index,message in enumerate(view["messages"]):
+                if message["role"]!="user" or not message.get("input_revision_id"):
+                    continue
+                row=self._recheck(scope,message["message_id"])
+                if not row:
+                    return []
+                stored=self.msgs.get_by_ids(scope.conv_id,[message["message_id"]])
+                if not stored or not self._accessible(scope):
+                    return []
+                view["messages"][index]=dict(self._msg_view(stored[0]),text_source="raw",
+                                             input_revision_id=message["input_revision_id"])
+        return views
 
     def versions(self, scope: MemoryScope, round_id: str) -> list[dict]:
         """某回合全部已保存的完整回答版本（旧→新），只读，不改当前采用版本。"""

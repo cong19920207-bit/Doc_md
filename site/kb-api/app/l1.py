@@ -73,6 +73,7 @@ def assemble_l1(
         picked.append({
             "round_id": g["round_id"],
             "user_msg_id": g["user"]["id"],
+            "input_revision_id": g["user"].get("input_revision_id"),
             "assistant_msg_id": g["assistant"]["id"],
             "exec_id": g["assistant"].get("exec_id"),
             "version_no": g["assistant"].get("version_no"),
@@ -101,7 +102,10 @@ def as_history(l1: dict) -> list[dict]:
     """转成旧 Pipeline.rewrite 认识的 {role, text} 列表，旧 → 新。"""
     out: list[dict] = []
     for t in l1["turns"]:
-        out.append({"role": "user", "text": t["user"]})
+        text=t["user"]
+        for change in t.get("task_amendments") or []:
+            text+=f"\n用户后来更正 {change['task_id']}：{change['corrected_goal']}"
+        out.append({"role": "user", "text": text})
         out.append({"role": "assistant", "text": t["assistant"]})
     return out
 
@@ -117,6 +121,7 @@ def snapshot_meta(l1: dict) -> dict:
         "l1_not_loaded": l1["not_loaded"],
         "l1_incomplete": l1["incomplete"],
         "l1_msg_ids": [[t["user_msg_id"], t["assistant_msg_id"]] for t in turns],
+        "input_revision_ids": [t.get("input_revision_id") for t in turns],
         "prev_exec_id": turns[-1].get("exec_id") if turns else None,
     }
 
@@ -139,6 +144,7 @@ def assemble_from_ids(rows: list[dict], pairs: list[list[str]]) -> dict:
         turns.append({
             "round_id": u["round_id"],
             "user_msg_id": u["id"],
+            "input_revision_id": u.get("input_revision_id"),
             "assistant_msg_id": a["id"],
             "exec_id": a.get("exec_id"),
             "version_no": a.get("version_no"),

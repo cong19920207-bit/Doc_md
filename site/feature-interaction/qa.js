@@ -163,6 +163,7 @@
     return sourceValid(run) && uiFor(run.convId).run === run;
   }
   function invalidateSession() {
+    state.entryAccount = null;
     state.sessionEpoch += 1;
     state.listEpoch += 1;
     conversationUi.clear();
@@ -197,6 +198,9 @@
   }
   function selectConversation(conv) {
     state.activeId = conv.id;
+    if (state.me) {
+      try { localStorage.setItem('hayyo-qa-last.'+state.me.id,conv.id); } catch (_) {}
+    }
     if (els.input) els.input.value = uiFor(conv.id).draft;
     render();
   }
@@ -217,6 +221,8 @@
   const els = {
     list: document.getElementById("qaConvList"),
     messages: document.getElementById("qaMessages"),
+    correctionDock: document.getElementById("qaCorrectionDock"),
+    composerBox: document.getElementById("qaComposerBox"),
     welcome: document.getElementById("qaWelcome"),
     suggestions: document.getElementById("qaSuggestions"),
     conversationHead: document.getElementById("qaConversationHead"),
@@ -238,6 +244,19 @@
     accountName: document.getElementById("qaAccountName"),
     accountMenu: document.getElementById("qaAccountMenu")
   };
+
+  // A cached shell may still load the newer script during a static-asset refresh.
+  if (!els.correctionDock && els.input) {
+    els.composerBox = els.input.closest('.qa-composer-box');
+    if (els.composerBox) {
+      els.composerBox.id = 'qaComposerBox';
+      els.correctionDock = document.createElement('div');
+      els.correctionDock.id = 'qaCorrectionDock';
+      els.correctionDock.className = 'qa-correction-dock';
+      els.correctionDock.hidden = true;
+      els.composerBox.before(els.correctionDock);
+    }
+  }
 
   const heatChipCache = { items: null, loading: false };
 
@@ -342,7 +361,7 @@
       title: conv.title, titleLocked: conv.titleLocked,
       messages: (conv.messages || []).filter(function (m) { return !m.pending; }),
       lastChunks: conv.lastChunks || [], citationsOpen: conv.citationsOpen || {}
-    });
+    }, (key, value) => key === "correctionNotice" ? undefined : value);
     ui.writeTail = ui.writeTail.then(async function () {
       if (!sourceValid(ctx) || ui.mutating) return;
       try {
@@ -413,10 +432,48 @@
       rememberDraft();
       state.conversations = items;
       state.listEpoch += 1;
-      if (!items.some(function (c) { return c.id === state.activeId; })) {
+      const nav=state.navigation;
+      const entering=state.entryAccount!==state.me.id;
+      if (entering) {
+        state.entryAccount=state.me.id;
+        let priorId,upgrade;
+        try {priorId=localStorage.getItem('hayyo-qa-last.'+state.me.id);} catch (_) {}
+        try {
+          const token=document.cookie.split('; ').find(v=>v.startsWith('kb_qa_upgrade='));
+          if (token) {
+            const hint=JSON.parse(decodeURIComponent(token.slice(token.indexOf('=')+1)));
+            document.cookie='kb_qa_upgrade=; Max-Age=0; Path=/; SameSite=Strict';
+            if (hint.account===state.me.id) {upgrade=hint;priorId=hint.conversation;}
+          }
+        } catch (_) {}
+        let target=items.find(c=>c.id===priorId);
+        if (priorId && !target && state.convNextOffset!=null) {
+          try {
+            target=sanitizeConv(await inputApi('/conversations/'+encodeURIComponent(priorId)));
+            if (!items.some(c=>c.id===target.id)) items.push(target);
+          } catch (_) {}
+        }
+        if (state.navigation!==nav || epoch!==state.sessionEpoch) return;
+        target=target || items[0];
+        selectConversation(target);
+        if (upgrade && target.id===upgrade.conversation) uiFor(target.id).upgradeInput=upgrade.input;
+        const navigationType=window.performance?.getEntriesByType?.('navigation')?.[0]?.type;
+        if (!upgrade && hasPerm('知识问答') && navigationType!=='reload') {
+          let landing;
+          try {landing=await inputApi('/conversations/'+encodeURIComponent(target.id)+'/return-state');} catch (_) {}
+          if (state.navigation!==nav || epoch!==state.sessionEpoch) return;
+          if (landing?.new_conversation && await createConversation()) {
+            if (landing.waiting_input_id) uiFor(state.activeId).previousCard={
+              input_id:landing.waiting_input_id,conversation_id:target.id
+            };
+          }
+        }
+      } else if (!items.some(c=>c.id===state.activeId)) {
         selectConversation(items[0]);
       }
-      await loadAnswerHistory(active());
+      const selected=active();
+      await loadAnswerHistory(selected);
+      await restoreInput(selected);
     } catch (e) {}
   }
 
@@ -461,7 +518,7 @@
       })
     };
     try {
-      localStorage.setItem(CONV_KEY, JSON.stringify(payload));
+      localStorage.setItem(CONV_KEY, JSON.stringify(payload, (key, value) => key === "correctionNotice" ? undefined : value));
       state.persistError = false;
       return true;
     } catch (e) {
@@ -608,19 +665,22 @@
     return '<div class="qa-hist">' + refs.map(function (r) {
       const label = "此前对话 · " + (r.role === "user" ? "提问" : "回答") +
         (r.version_no ? " 第 " + r.version_no + " 版" : "") + (r.time ? " · " + r.time : "");
-      const open = histOpen[r.message_id];
+      const key=[r.conversation_id,r.message_id,r.input_revision_id||"",r.text_source||"raw"].join("/");
+      const open=histOpen[key];
       return (
         '<button class="qa-hist-ref" type="button" data-hist-conv="' + escapeHtml(r.conversation_id || "") +
-          '" data-hist-msg="' + escapeHtml(r.message_id || "") + '">' + escapeHtml(label) + "</button>" +
+          '" data-hist-source="'+escapeHtml(r.text_source||"raw")+'" data-hist-revision="'+escapeHtml(r.input_revision_id||"")+'" data-hist-msg="' + escapeHtml(r.message_id || "") + '">' + escapeHtml(label) + "</button>" +
         (open ? '<div class="qa-hist-text">' + escapeHtml(open) + "</div>" : "")
       );
     }).join("") + "</div>";
   }
 
-  async function checkHistoryRef(convId, msgId) {
+  async function checkHistoryRef(convId, msgId, sourceKind, revision) {
+    const key=[convId,msgId,revision||"",sourceKind||"raw"].join("/");
+    const ctx=source(active());
     if (!convId || !msgId) return;
-    if (histOpen[msgId]) {
-      delete histOpen[msgId];
+    if (histOpen[key]) {
+      delete histOpen[key];
       render();
       return;
     }
@@ -628,7 +688,7 @@
     let data = {};
     try {
       res = await sessionFetch(API + "/conversations/" + encodeURIComponent(convId) + "/messages/" +
-        encodeURIComponent(msgId), { credentials: "same-origin" });
+        encodeURIComponent(msgId) + (revision ? "?text_source="+encodeURIComponent(sourceKind)+"&input_revision_id="+encodeURIComponent(revision) : ""), { credentials: "same-origin" });
       data = await res.json().catch(function () { return {}; });
     } catch (err) {
       toast("此前内容暂时无法读取");
@@ -638,7 +698,8 @@
       toast(data.message && typeof data.message === "string" ? data.message : "此前内容已不可查看");
       return;
     }
-    histOpen[msgId] = data.message.content || "";
+    if (!sourceValid(ctx)) return;
+    histOpen[key] = data.message.content || "";
     render();
   }
 
@@ -677,15 +738,13 @@
       '><ol class="qa-process-steps">' + steps + '</ol></div></section>';
   }
 
+  function userMessageHtml(contentHtml) {
+    return '<div class="qa-row user"><div class="qa-avatar">我</div><div class="qa-bubble">' +
+      '<div class="qa-body">' + contentHtml + '</div></div></div>';
+  }
+
   function messageHtml(m) {
-    if (m.role === "user") {
-      return (
-        '<div class="qa-row user">' +
-          '<div class="qa-avatar">我</div>' +
-          '<div class="qa-bubble"><div class="qa-body">' + escapeHtml(m.text) + "</div></div>" +
-        "</div>"
-      );
-    }
+    if (m.role === "user") return userMessageHtml(escapeHtml(m.text));
     const flags = [];
     if (m.refused) flags.push('<span class="qa-tag warn">文档未写</span>');
     if (m.unsaved && !m.pending) flags.push('<span class="qa-tag warn">未保存</span>');
@@ -714,6 +773,7 @@
           (m.role === "assistant" ? '<div class="qa-answer-byline">' + window.HayyoIcons.svg("core") + 'Hayyo <span>知识问答</span></div>' : '') +
           (flags.length ? '<div class="qa-flags">' + flags.join("") + "</div>" : "") +
           body +
+          (m.correctionNotice ? '<p class="qa-input-notice">' + escapeHtml(m.correctionNotice) + '</p>' : '') +
           historyRefsHtml(m) +
           actionBarHtml(m) +
         "</div>" +
@@ -774,7 +834,7 @@
     heatChipCache.loading = false;
     const conv = active();
     if (els.suggestions && conv && !conv.messages.length) {
-      els.suggestions.innerHTML = emptyHtml();
+      renderMessages();
     }
   }
 
@@ -823,10 +883,490 @@
       : "");
   }
 
+  function cardUrl(card, action) {
+    return '/conversations/'+encodeURIComponent(card.conversation_id)+'/inputs/'+encodeURIComponent(card.input_id)+(action?'/'+action:'');
+  }
+  async function inputApi(path, body) {
+    const options={credentials:'same-origin'};
+    if(body!==undefined) Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const res=await sessionFetch(API+path,options);
+    const data=await res.json();
+    if(!res.ok) {const err=new Error(data.message || '暂时无法读取，请重试');err.status=res.status;err.card=data.card;throw err;}
+    return data;
+  }
+  function showInput(conv,card) {
+    const ui=uiFor(conv.id);
+    if (!ui.card || ui.card.input_id!==card.input_id) {
+      ui.cardEdit={index:0,furthest:0,pane:'choose',choices:{},manual:null,mode:'confirm',collapsed:false};
+    }
+    ui.card=card;
+    renderConversation(conv.id);
+  }
+  async function restoreInput(conv) {
+    if (!state.me || !hasPerm('知识问答')) return;
+    const ctx = source(conv), ui = uiFor(conv.id), prior = ui.card;
+    if (ui.sending || ui.submitting || isBusy(conv.id)) return;
+    try {
+      const hint=ui.upgradeInput;
+      const card = hint ? await inputApi(cardUrl({conversation_id:conv.id,input_id:hint})) :
+        (await inputApi('/conversations/' + encodeURIComponent(conv.id) + '/current-input')).card;
+      ui.upgradeInput=null;
+      if (!sourceValid(ctx) || ui.card !== prior || ui.sending || ui.submitting) return;
+      if (!card) {
+        ui.card = null;
+      } else if (card.state === 'accepted') {
+        ui.card = null;
+        if (!conv.messages.some(m => m.role !== 'user' && (m.round_id === card.exec_id ||
+            (m.versions || []).some(v => v.round_id === card.exec_id)))) {
+          followAccepted(conv, card);
+        }
+      } else {
+        showInput(conv, card);
+      }
+      renderConversation(conv.id);
+    } catch (error) {
+      if (sourceValid(ctx) && (error.status === 403 || error.status === 404)) {
+        ui.card = null;
+        renderConversation(conv.id);
+      }
+    }
+  }
+
+  async function followAccepted(conv, card) {
+    if (!card.exec_id || isBusy(conv.id)) return;
+    const ui = uiFor(conv.id);
+    ui.card = null;
+    if (!conv.titleLocked) {
+      conv.title = truncate18(card.raw_text);
+      conv.titleLocked = true;
+    }
+    if (!conv.messages.some(m => m.id === card.user_msg_id)) {
+      conv.messages.push({id:card.user_msg_id, role:'user', text:card.raw_text});
+    }
+    const target = 'answer-' + card.exec_id;
+    const run = startRun(conv, card.exec_id, target, 'send', null);
+    conv.messages.push({id:target, role:'assistant', pending:true, text:'', citations:[],
+      round_id:card.exec_id, query:card.revision.effective_text, correctionNotice:card.correction_notice, feedback:'', logWritten:true});
+    setBanner('', conv);
+    renderConversation(conv.id);
+    renderList();
+    try {
+      await completeAssistantRound(conv,target,{round_id:card.exec_id,query:card.revision.effective_text},
+        {run,subscribed:true,userMsgId:card.user_msg_id,draft:card.raw_text});
+    } finally {
+      finishRun(run);
+    }
+  }
+
+  async function admitCard(conv, card, retry) {
+    const ctx = source(conv), ui = uiFor(conv.id);
+    if (ui.admitting) return;
+    ui.admitting = true;
+    renderConversation(conv.id);
+    try {
+      const body = {input_revision_id:card.revision.input_revision_id};
+      if (retry) Object.assign(body,{manual_retry:true,action_id:uid('retry')});
+      await inputApi(cardUrl(card,'accept'), body);
+      const accepted = await inputApi(cardUrl(card));
+      if (sourceValid(ctx)) {
+        if (retry) conv.saveBlockedExecId = null;
+        return followAccepted(conv,accepted);
+      }
+    } catch (error) {
+      if (sourceValid(ctx)) {
+        if (error.status === 403 || error.status === 404) ui.card = null;
+        notifyConversation(conv,error.message);
+      }
+    } finally {
+      ui.admitting = false;
+      if (sourceValid(ctx)) renderConversation(conv.id);
+    }
+  }
+
+  let mountedInputPanel = null;
+
+  async function decideInputCard(conv, card, mode) {
+    const ui = uiFor(conv.id), ctx = source(conv);
+    if (ui.submitting || ui.card?.input_id !== card.input_id || ui.card.state !== 'waiting') return;
+    const edit = ui.cardEdit;
+    const payload = {action_id:uid('action'), mode, choices:edit.choices, text:mode === 'edit' ? edit.manual : null};
+    ui.submitting = true;
+    renderConversation(conv.id);
+    try {
+      const updated = await inputApi(cardUrl(card,'decision'), payload);
+      if (!sourceValid(ctx)) return;
+      showInput(conv, updated);
+      if (updated.state === 'finalized') admitCard(conv, updated, false);
+      else if (updated.state === 'accepted') followAccepted(conv, updated);
+    } catch (error) {
+      if (sourceValid(ctx)) {
+        if (error.status === 403 || error.status === 404) ui.card = null;
+        notifyConversation(conv, error.message);
+      }
+    } finally {
+      ui.submitting = false;
+      if (sourceValid(ctx)) renderConversation(conv.id);
+    }
+  }
+
+  async function abandonFinalizedCard(conv, card) {
+    const ui = uiFor(conv.id), ctx = source(conv);
+    if (ui.submitting || ui.admitting || ui.card?.input_id !== card.input_id || ui.card.state !== 'finalized') return;
+    if (!window.confirm('确认放弃本题，改问新题？')) return;
+    ui.submitting = true;
+    renderConversation(conv.id);
+    try {
+      const result = await inputApi(cardUrl(card,'abandon'), {action_id:uid('abandon')});
+      if (!sourceValid(ctx)) return;
+      if (result.state === 'accepted') followAccepted(conv,result);
+      else {
+        showInput(conv,result);
+        if (state.activeId === conv.id) els.input.focus();
+      }
+    } catch (error) { if (sourceValid(ctx)) notifyConversation(conv,error.message); }
+    finally {
+      ui.submitting = false;
+      if (sourceValid(ctx)) renderConversation(conv.id);
+    }
+  }
+
+  function renderInputEcho(conv, card, span) {
+    if (card.user_msg_id && conv.messages.some(m => m.role === 'user' && m.id === card.user_msg_id)) return;
+    const raw = Array.from(card.raw_text);
+    const original = span ? escapeHtml(raw.slice(0, span.start_cp).join('')) +
+      '<mark class="qa-original-focus">' + escapeHtml(raw.slice(span.start_cp, span.end_cp).join('')) + '</mark>' +
+      escapeHtml(raw.slice(span.end_cp).join('')) : escapeHtml(card.raw_text);
+    els.messages.insertAdjacentHTML('beforeend', userMessageHtml(original));
+  }
+
+  function recordCardDisplay(conv, card) {
+    if (card.displayed || document.hidden) return;
+    const ui = uiFor(conv.id), ctx = source(conv);
+    requestAnimationFrame(async () => {
+      if (ui.displaying === card.input_id || ui.card?.input_id !== card.input_id || ui.card.state !== 'waiting' ||
+          ui.card.displayed || ui.cardEdit.collapsed || state.activeId !== conv.id ||
+          !els.correctionDock.offsetHeight || document.hidden) return;
+      ui.displaying = card.input_id;
+      try {
+        const seen = await inputApi(cardUrl(card, 'display'), {action_id:'display-' + card.input_id});
+        if (sourceValid(ctx) && ui.card?.input_id === card.input_id && ui.card.state === 'waiting') {
+          ui.card.displayed = seen.displayed;
+          if (seen.state !== 'waiting') showInput(conv, seen);
+        }
+      } catch (error) {
+        if (sourceValid(ctx) && ui.card?.input_id === card.input_id && (error.status === 403 || error.status === 404)) {
+          ui.card = null;
+          renderConversation(conv.id);
+        }
+      } finally {
+        if (ui.displaying === card.input_id) ui.displaying = null;
+      }
+    });
+  }
+
+  // The transcript is redrawn independently. Keep the live composer controls, selection and caret
+  // mounted while the same frozen input and local editing step are still visible.
+  function renderInputCard(conv) {
+    const ui = uiFor(conv.id), card = ui.card, edit = ui.cardEdit;
+    const dock = els.correctionDock;
+    const waiting = card?.state === 'waiting';
+    const inDock = waiting || card?.state === 'received' || card?.state === 'finalized' && !ui.admitting;
+    const collapsed = waiting && edit.collapsed;
+    const targets = waiting ? card.spans.filter(s => s.action === 'suggest') : [];
+    const span = waiting && edit.pane !== 'preview' ? targets[edit.index] : null;
+    if (card) renderInputEcho(conv, card, span);
+
+    const composerHadFocus = document.activeElement === els.input || document.activeElement === els.send;
+    const dockHadFocus = Boolean(document.activeElement && dock.contains(document.activeElement));
+    dock.hidden = !inDock;
+    els.composerBox.hidden = inDock && !collapsed;
+    if (!inDock) {
+      if (mountedInputPanel) {
+        dock.replaceChildren();
+        mountedInputPanel = null;
+        if (dockHadFocus && !isBusy(conv.id) && !ui.admitting) els.input.focus({preventScroll:true});
+      }
+      if (card) {
+        const label = {cancelled:'本题已取消',expired:'确认已过期',abandoned:'本题已放弃，问答未启动',accepted:'已受理',finalized:'正在提交问句…'}[card.state];
+        const status = document.createElement('div');
+        status.className = 'qa-input-status';
+        status.setAttribute('role','status');
+        if (!ui.admitting) status.dataset.inputId = card.input_id;
+        status.textContent = label || card.state;
+        if (card.revision && !ui.admitting) {
+          const final = document.createElement('span');
+          final.dataset.inputFinal = '';
+          final.textContent = card.revision.effective_text;
+          status.append(final);
+        }
+        els.messages.append(status);
+      }
+      return;
+    }
+    if (waiting && !collapsed) recordCardDisplay(conv, card);
+    const busy = Boolean(ui.submitting || ui.admitting);
+    if (mountedInputPanel?.id === card.input_id && mountedInputPanel.state === card.state &&
+        mountedInputPanel.edit === edit && mountedInputPanel.busy === busy) return;
+    const firstOpen = mountedInputPanel?.id !== card.input_id;
+    mountedInputPanel = {id:card.input_id, state:card.state, edit, busy};
+    const box = document.createElement('section');
+    box.className = 'qa-input-card';
+    box.dataset.inputId = card.input_id;
+    function changeStep(changes) {
+      ui.cardEdit = {...edit, ...changes};
+      renderConversation(conv.id);
+      if (state.activeId !== conv.id) return;
+      if (ui.cardEdit.collapsed) els.input.focus({preventScroll:true});
+      else {
+        const target = dock.querySelector('[data-card-focus]');
+        target?.focus({preventScroll:true});
+      }
+    }
+    function button(parent, label, action, style = '') {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'qa-card-btn ' + style;
+      b.textContent = label;
+      b.disabled = busy;
+      b.onclick = action;
+      parent.append(b);
+      return b;
+    }
+    if (collapsed) {
+      box.classList.add('is-collapsed');
+      box.setAttribute('aria-label','待确认的问句');
+      const resume = button(box, '继续处理', () => changeStep({collapsed:false}), 'qa-card-resume');
+      resume.innerHTML = '<span class="qa-card-label">' + iconSvg('qa') + '待确认用词</span><span>继续处理 ' + iconSvg('chevron') + '</span>';
+      resume.setAttribute('aria-label','继续处理待确认问句');
+      resume.setAttribute('aria-expanded','false');
+      dock.replaceChildren(box);
+      return;
+    }
+
+    const header = document.createElement('header'), actions = document.createElement('div');
+    header.className = 'qa-card-head';
+    actions.className = 'qa-card-tools';
+    const label = document.createElement('span');
+    label.className = 'qa-card-label';
+    label.innerHTML = waiting ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M17 9.5a7 7 0 0 1-10.4 6.1L3 16.5l.9-3.4A7 7 0 1 1 17 9.5Z"/><path stroke-linecap="round" d="M8.4 7.4a1.8 1.8 0 1 1 3.2 1.3c-.6.6-1.6.9-1.6 2M10 12.8v.3"/></svg>问题' : iconSvg('qa') + '问句状态';
+    header.append(label, actions);
+    const content = document.createElement('div');
+    content.className = 'qa-card-content';
+    const title = document.createElement('h3');
+    title.id = 'qa-input-card-title';
+    title.tabIndex = -1;
+    box.setAttribute('aria-labelledby', title.id);
+    content.append(title);
+    const footer = document.createElement('footer');
+    footer.className = 'qa-card-footer';
+    box.append(header, content, footer);
+
+    function primary(label, action) {
+      const b = button(footer, label, action, 'primary');
+      const key = document.createElement('kbd');
+      key.setAttribute('aria-hidden','true');
+      key.textContent = '↵';
+      b.append(key);
+      b.dataset.cardPrimary = '';
+      return b;
+    }
+    if (waiting) {
+      const reselect = edit.pane === 'reselect';
+      const go = index => changeStep({index, furthest:Math.max(index,edit.furthest), pane:'choose', mode:'confirm'});
+      if (span && targets.length > 1) {
+        const pager = document.createElement('div');
+        pager.className = 'qa-card-pager';
+        const position = document.createElement('span');
+        position.textContent = (edit.index + 1) + '/' + targets.length;
+        position.setAttribute('aria-label','第 ' + (edit.index + 1) + ' 处，共 ' + targets.length + ' 处');
+        pager.append(position);
+        if (!reselect) {
+          const back = button(pager, '‹', () => go(edit.index - 1));
+          back.setAttribute('aria-label','上一处');
+          back.disabled = busy || edit.index === 0;
+          pager.prepend(back);
+          const forward = button(pager, '›', () => go(edit.index + 1));
+          forward.setAttribute('aria-label','查看下一处');
+          forward.disabled = busy || edit.index >= edit.furthest;
+        }
+        actions.append(pager);
+      }
+      const collapse = button(actions,'收起', () => changeStep({collapsed:true}), 'qa-card-collapse');
+      collapse.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>';
+      collapse.setAttribute('aria-label','收起确认卡');
+      collapse.setAttribute('aria-expanded','true');
+      collapse.title = '收起确认卡（Esc）';
+
+      const more = document.createElement('details');
+      more.className = 'qa-card-more';
+      const trigger = document.createElement('summary');
+      trigger.setAttribute('aria-label','更多操作');
+      trigger.title = '更多操作';
+      trigger.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
+      const menu = document.createElement('div');
+      more.append(trigger, menu);
+      actions.insertBefore(more,collapse);
+      more.onfocusout = event => { if (!more.contains(event.relatedTarget)) more.open = false; };
+      function sentence(interactive) {
+        const fragment = document.createDocumentFragment();
+        if (edit.mode === 'edit') {
+          fragment.append(edit.manual ?? '');
+          return fragment;
+        }
+        const raw = Array.from(card.raw_text);
+        let pos = 0, index = 0;
+        for (const part of card.spans) {
+          fragment.append(raw.slice(pos,part.start_cp).join(''));
+          const target = part.action === 'auto' ? part.candidates[0] : part.candidates.find(c => c.term_id === edit.choices[part.ordinal]);
+          const value = target?.text ?? part.original;
+          if (interactive && part.action === 'suggest') {
+            const at = index++;
+            const word = button(fragment,value,() => changeStep({index:at,pane:'reselect'}),'qa-preview-word');
+            word.setAttribute('aria-label','重选第 ' + (at + 1) + ' 处「' + value + '」');
+            word.classList.toggle('qa-card-change',value !== part.original);
+          } else if (interactive && value !== part.original) {
+            const change = document.createElement('strong');
+            change.className = 'qa-card-change';
+            change.textContent = value;
+            fragment.append(change);
+          } else fragment.append(value);
+          pos = part.end_cp;
+        }
+        fragment.append(raw.slice(pos).join(''));
+        return fragment;
+      }
+      const editSentence = () => changeStep({pane:'manual', manual:edit.manual ?? sentence(false).textContent});
+      const preview = mode => changeStep({pane:'preview', mode});
+      if (edit.pane === 'preview') button(menu,'自行修改整句', editSentence);
+      button(menu,'取消本题', () => decideInputCard(conv,card,'cancel'));
+
+      if (span) {
+        title.textContent = '你说的「' + span.original + '」是指哪个词？';
+        if (targets.filter(s => s.original === span.original).length > 1) {
+          const raw = Array.from(card.raw_text), left = Math.max(0, span.start_cp - 9), right = Math.min(raw.length, span.end_cp + 9);
+          const excerpt = document.createElement('p');
+          excerpt.className = 'qa-card-context';
+          excerpt.innerHTML = (left ? '…' : '') + escapeHtml(raw.slice(left,span.start_cp).join('')) +
+            '<mark>' + escapeHtml(span.original) + '</mark>' + escapeHtml(raw.slice(span.end_cp,right).join('')) + (right < raw.length ? '…' : '');
+          content.append(excerpt);
+        }
+        const group = document.createElement('div');
+        group.className = 'qa-card-options';
+        group.setAttribute('role','group');
+        group.setAttribute('aria-labelledby',title.id);
+        content.append(group);
+        const options = [...span.candidates.map(c => ({id:c.term_id, text:c.text})), {id:'keep',text:'保留原词'}];
+        const confirmed = edit.choices[span.ordinal];
+        const rows = options.map((option,index) => {
+          const row = button(group, option.text, () => {
+            edit.choices[span.ordinal] = option.id;
+            if (!reselect && edit.index + 1 < targets.length) go(edit.index + 1);
+            else preview('confirm');
+          }, 'qa-card-option');
+          const current = option.id === confirmed;
+          if (current) row.setAttribute('aria-current','true');
+          if (edit.pane !== 'manual' && (current || confirmed == null && index === 0)) row.dataset.cardFocus = '';
+          row.setAttribute('aria-label',option.text);
+          row.setAttribute('aria-keyshortcuts',String(index + 1));
+          row.title = '按 ' + (index + 1) + ' 选择';
+          row.innerHTML = '<span class="qa-card-number" aria-hidden="true">' + (index + 1) + '</span><span>' +
+            escapeHtml(option.text) + '</span><span class="qa-card-indicator" aria-hidden="true">' + iconSvg(current ? 'check' : 'chevron') + '</span>';
+          return row;
+        });
+        if (edit.pane === 'manual') {
+          footer.classList.add('qa-card-reply');
+          const fieldLabel = document.createElement('label');
+          fieldLabel.className = 'qa-card-manual';
+          const field = document.createElement('textarea');
+          field.rows = 2;
+          field.setAttribute('aria-label','编辑完整问句');
+          field.dataset.cardFocus = '';
+          field.value = edit.manual ?? card.raw_text;
+          fieldLabel.append(field);
+          footer.append(fieldLabel);
+          button(footer,'返回选词', () => go(edit.index));
+          const next = primary('预览手改问句', () => preview('edit'));
+          next.disabled = busy || !field.value.trim();
+          field.oninput = () => { edit.manual = field.value; next.disabled = !field.value.trim(); };
+        } else if (reselect) {
+          button(footer,'返回预览', () => preview('confirm'));
+        } else {
+          const custom = button(footer, '自行修改整句', editSentence, 'qa-card-custom');
+          custom.innerHTML = '<span class="qa-card-pencil" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 4.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12z"/></svg></span><span>改写整句…</span>';
+          custom.setAttribute('aria-label','自行修改整句');
+        }
+        group.onkeydown = event => {
+          if (busy || event.isComposing || event.keyCode === 229 || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+          const index = rows.indexOf(event.target);
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const next = rows[(index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length];
+            next.focus({preventScroll:true});
+            next.scrollIntoView({block:'nearest',inline:'nearest'});
+          } else if (/^[1-4]$/.test(event.key) || event.key === 'Enter') {
+            event.preventDefault();
+            if (!event.repeat) (event.key === 'Enter' ? rows[index] : rows[Number(event.key) - 1])?.click();
+          }
+        };
+      } else {
+        title.textContent = '确认完整问句';
+        title.dataset.cardFocus = '';
+        const text = document.createElement('p');
+        text.dataset.inputPreview = '';
+        text.append(sentence(true));
+        content.append(text);
+        if (edit.mode === 'edit') button(footer,'返回选词', () => go(edit.index));
+        else {
+          const hint = document.createElement('span');
+          hint.className = 'qa-preview-hint';
+          hint.textContent = '点句中带下划线的词可重选';
+          footer.append(hint);
+        }
+        primary('确认整句并继续', () => decideInputCard(conv,card,edit.mode));
+      }
+      box.onkeydown = event => {
+        if (busy || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (span && edit.pane === 'choose' && event.target.matches('.qa-card-option') &&
+            (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+          const index = edit.index + (event.key === 'ArrowLeft' ? -1 : 1);
+          event.preventDefault();
+          if (index >= 0 && index <= edit.furthest) go(index);
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          if (more.open) { more.open = false; trigger.focus(); }
+          else changeStep({collapsed:true});
+        } else if (event.key === 'Enter' && !event.shiftKey && (event.target === title || event.target.matches('textarea'))) {
+          event.preventDefault();
+          if (!event.repeat) box.querySelector('[data-card-primary]')?.click();
+        }
+      };
+    } else {
+      title.textContent = card.state === 'finalized' ? '已定稿，待受理' : '问句已登记';
+      if (card.revision) {
+        const text = document.createElement('p');
+        text.dataset.inputFinal = '';
+        text.textContent = card.revision.effective_text;
+        content.append(text);
+      }
+      if (card.correction_notice) {
+        const note = document.createElement('p');
+        note.className = 'qa-input-notice';
+        note.textContent = card.correction_notice;
+        content.append(note);
+      }
+      if (card.state === 'finalized') {
+        button(footer,'放弃本题，改问新题', () => abandonFinalizedCard(conv,card));
+        button(footer,'重试本题', () => admitCard(conv,card,true), 'primary');
+      } else button(footer,'重试登记', () => send(card.raw_text), 'primary');
+    }
+    dock.replaceChildren(box);
+    if (waiting && firstOpen && composerHadFocus) box.querySelector('[data-card-focus]')?.focus({preventScroll:true});
+  }
+
   function renderMessages() {
     if (!els.messages) return;
     const conv = active();
-    const isEmpty = !conv.messages.length && !conv.saveBlockedExecId &&
+    const isEmpty = !conv.messages.length && !uiFor(conv.id).card && !conv.saveBlockedExecId &&
       !(uiFor(conv.id).run && uiFor(conv.id).run.phase === "unknown");
     els.workspace.classList.toggle("is-empty", isEmpty);
     els.messages.hidden = isEmpty;
@@ -843,6 +1383,25 @@
     } else {
       els.messages.innerHTML = conv.messages.map(messageHtml).join("");
     }
+    const previous=uiFor(conv.id).previousCard;
+    if (previous && isEmpty && els.suggestions) {
+      const resume=document.createElement('button');
+      resume.type='button';resume.className='kb-btn';resume.textContent='继续上次问题';
+      resume.onclick=async()=>{
+        const ctx=source(conv);
+        try {
+          const card=await inputApi(cardUrl(previous));
+          if (!sourceValid(ctx) || state.activeId!==conv.id) return;
+          const original=state.conversations.find(c=>c.id===previous.conversation_id);
+          if (!original) return;
+          rememberDraft();state.navigation+=1;selectConversation(original);
+          await loadAnswerHistory(original);
+          if (card.state==='accepted') await restoreInput(original);
+          else showInput(original,card);
+        } catch(error) {if (sourceValid(ctx)) notifyConversation(conv,error.message);}
+      };
+      els.suggestions.append(resume);
+    }
     // 阻塞来自其他设备、本机没有那条未保存回复时，也要给出重试入口
     const blockedHere = conv.saveBlockedExecId && conv.messages.some(function (m) {
       return m.unsaved && m.round_id === conv.saveBlockedExecId;
@@ -853,6 +1412,10 @@
           '<div class="qa-body">上一条回答未保存，重试保存后可继续提问。</div>' +
           '<div class="qa-actions"><button class="kb-btn qa-retry-save" type="button" data-qa-retry-save="">重试保存</button></div>' +
         "</div></div>");
+    }
+    renderInputCard(conv);
+    if (['waiting','finalized','received'].includes(uiFor(conv.id).card?.state)) {
+      els.messages.querySelectorAll('[data-qa-regen]').forEach(b=>{b.disabled=true;b.title='请先处理当前问题';});
     }
     if (stick) els.messages.scrollTop = els.messages.scrollHeight;
     const ui = uiFor(conv.id);
@@ -905,14 +1468,14 @@
     const ui = uiFor(state.activeId);
     const busy = isBusy() || ui.mutating || ui.retrying;
     if (els.input) els.input.disabled = busy || blocked;
-    if (els.send) els.send.disabled = busy || blocked;
+    if (els.send) els.send.disabled = busy || blocked || Boolean(ui.admitting);
     if (els.newBtn) els.newBtn.disabled = false;
     if (els.clearBtn) els.clearBtn.disabled = busy;
   }
 
   function autosizeInput() {
     const el = els.input;
-    if (!el) return;
+    if (!el || els.composerBox?.hidden) return;
     const main = els.workspace && els.workspace.querySelector(".qa-main");
     const atBottom = main && main.scrollHeight - main.scrollTop - main.clientHeight < 2;
     el.style.height = "auto";
@@ -991,7 +1554,7 @@
     rememberDraft();
     state.navigation += 1;
     selectConversation(conv);
-    loadAnswerHistory(conv).then(function () { if (state.activeId === id) render(); });
+    loadAnswerHistory(conv).then(()=>restoreInput(conv)).then(function () { if (state.activeId === id) render(); });
     return true;
   }
 
@@ -1079,6 +1642,8 @@
     ui.mutating = false;
     ui.draft = "";
     ui.failedDraft = "";
+    ui.card = null;
+    ui.pendingRequest = null;
     ui.banner = "";
     conv.saveBlockedExecId = null;
     if (state.activeId === conv.id && els.input) els.input.value = "";
@@ -1173,12 +1738,33 @@
     }
 
     try {
-      const res = await sessionFetch(API + "/ask", {
+      let res = opt.subscribed ? await sessionFetch(API + "/rounds/" + encodeURIComponent(body.round_id) + "/stream",
+        {credentials:"same-origin"}) : await sessionFetch(API + "/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify(body)
       });
       if (!isCurrentRun(run)) return outcome;
+      if (mode==='regen') {
+        if (!res.ok) {
+          const error=await res.json().catch(()=>({}));
+          outcome.rejected=true;
+          notifyConversation(conv,error.message || '重新生成未受理');
+          return outcome;
+        }
+        if ((res.headers.get('content-type') || '').includes('application/json')) {
+          const admitted=await res.json();
+          body.round_id=run.execId=admitted.exec_id;
+          opt.subscribed=true;
+          res=await sessionFetch(API+'/rounds/'+encodeURIComponent(admitted.exec_id)+'/stream',{credentials:'same-origin'});
+        } else if (res.headers.get('X-KB-Execution')) {
+          body.round_id=run.execId=res.headers.get('X-KB-Execution');
+        }
+      }
+      if (opt.subscribed && (!res.ok || !(res.headers.get('content-type') || '').includes('text/event-stream'))) {
+        await settleFromServer(conv,targetId,body.round_id,patchTarget,outcome,run);
+        return outcome;
+      }
       if (!res.ok || !res.body) {
         logWritten = false;
         patchTarget({
@@ -1201,6 +1787,7 @@
         if (data && data.conversation_id && data.conversation_id !== conv.id) return;
         if (event === "done" || event === "error") {
           terminalSeen = true;
+          if ('correction_notice' in data) patchTarget({correctionNotice:data.correction_notice});
           if (data.adopted != null) outcome.adopted = Boolean(data.adopted);
           outcome.errorType = event === "error" ? (data.type || "") : "";
           if (data.save_blocked) {
@@ -1469,7 +2056,8 @@
       conv.saveBlockedExecId = data.exec_id;
     }
     const failed = st.exec_state !== "completed" || data.completeness === "error_notice";
-    const text = data.text || (st.exec_state === "interrupted" ? "服务中断，本轮未完成。可重试。" : "提问失败");
+    const text = data.text || (data.error_type === "exec_timeout" ? "处理超时，本轮未完成。" :
+      st.exec_state === "interrupted" ? "服务中断，本轮未完成。可重试。" : "提问失败");
     patchTarget({
       pending: false,
       role: failed ? "system" : "assistant",
@@ -1482,7 +2070,8 @@
       logical_round_id: data.logical_round_id || null,
       assistant_msg_id: data.assistant_msg_id || null,
       process: data.process || null,
-      unsaved: Boolean(data.save_blocked)
+      unsaved: Boolean(data.save_blocked),
+      correctionNotice: data.correction_notice || null
     });
     const run = uiFor(conv.id).run;
     if (run && run.opType !== "observe" && !failed && (run.opType === "send" || run.isLast)) {
@@ -1499,74 +2088,39 @@
 
   async function send(presetQuery) {
     const conv = active();
-    const text = String(presetQuery == null ? (els.input && els.input.value || "") : presetQuery).trim();
+    const text = String(presetQuery == null ? (els.input && els.input.value || "") : presetQuery);
     const epoch = state.sessionEpoch;
     if (!state.me) {
       await refreshMe();
       if (!state.me || epoch !== state.sessionEpoch || state.conversations.indexOf(conv) < 0) return;
     }
-    if (!text || isBusy(conv.id) || uiFor(conv.id).mutating || uiFor(conv.id).retrying) return;
+    if (!text.trim() || isBusy(conv.id) || uiFor(conv.id).mutating || uiFor(conv.id).retrying) return;
     if (saveBlockGuard(conv)) return;
-    const history = conv.messages.filter(function (m) { return m.role === "user"; }).slice(-5).map(function (m) {
-      return { role: "user", text: m.text };
-    });
-    const lastChunksSnapshot = conv.lastChunks || [];
-    const ui = uiFor(conv.id);
-    setBanner("", conv);
-    if (!conv.titleLocked) {
-      conv.title = truncate18(text);
-      conv.titleLocked = true;
+    const ui=uiFor(conv.id),ctx=source(conv);
+    if(ui.sending || ui.submitting) return;
+    let replaceWaiting;
+    if (ui.card && ui.card.state==='finalized') {toast('请先重试或放弃已定稿的问题');return;}
+    if (ui.card && ui.card.state==='waiting') {
+      if (!window.confirm('结束待确认问题并发送新问题？')) return;
+      replaceWaiting=ui.card.input_id;
     }
-    conv.updatedAt = Date.now();
-    if (!ui.pendingRequest || ui.pendingRequest.text !== text) {
-      ui.pendingRequest = { text: text, id: uid("q") };
+    if (ui.card && ui.card.state==='received' && ui.card.raw_text===text) {
+      ui.pendingRequest={id:ui.card.client_request_id,text};
     }
-    const clientRequestId = ui.pendingRequest.id;
-    const userMsgId = uid("u");
-    conv.messages.push({ id: userMsgId, role: "user", text: text });
-    const pendingId = uid("a");
-    const roundId = uid("r");
-    const run = startRun(conv, roundId, pendingId, "send", clientRequestId);
-    conv.messages.push({
-      id: pendingId,
-      role: "assistant",
-      pending: true,
-      stage: "rewrite",
-      text: "",
-      citations: [],
-      round_id: roundId,
-      logWritten: true,
-      query: text,
-      historySnapshot: history,
-      lastChunksSnapshot: lastChunksSnapshot,
-      feedback: ""
-    });
-    ui.draft = "";
-    if (state.activeId === conv.id && els.input) {
-      els.input.value = "";
-      autosizeInput();
-    }
-    persist(conv);
-    renderConversation(conv.id);
-    renderList();
-
-    const body = {
-      conversation_id: conv.id,
-      round_id: roundId,
-      client_request_id: clientRequestId,
-      query: text,
-      history: history,
-      last_chunks: lastChunksSnapshot,
-      user_id: null,
-      owner_id: null,
-      tenant_id: null,
-      role: null
-    };
+    if(!ui.pendingRequest || ui.pendingRequest.text!==text) ui.pendingRequest={id:uid('q'),text};
+    ui.sending=true;
     try {
-      await completeAssistantRound(conv, pendingId, body, { mode: "send", userMsgId: userMsgId, draft: text, run: run });
-    } finally {
-      finishRun(run);
-    }
+      const card=await inputApi('/inputs',{conversation_id:conv.id,client_request_id:ui.pendingRequest.id,query:text,replace_waiting:replaceWaiting});
+      if(!sourceValid(ctx)) return;
+      ui.pendingRequest=null;ui.draft='';
+      if(state.activeId===conv.id && els.input && (presetQuery!=null || els.input.value===text)) {
+        els.input.value='';autosizeInput();
+      }
+      showInput(conv,card);
+      if (card.state==='finalized') admitCard(conv,card,false);
+      else if (card.state==='accepted') followAccepted(conv,card);
+    } catch(error) {if(sourceValid(ctx)) {if(error.card) showInput(conv,error.card); notifyConversation(conv,error.message);}}
+    finally {ui.sending=false;}
   }
 
   async function regen(id) {
@@ -1580,6 +2134,7 @@
       return;
     }
     if (saveBlockGuard(conv)) return;
+    if (uiFor(conv.id).card && ['waiting','finalized','received'].includes(uiFor(conv.id).card.state)) {toast("请先处理当前问题");return;}
     const m = conv.messages.find(function (x) { return x.id === id; });
     if (!m || m.pending || m.role === "user") return;
     const hasSnap = Boolean(m.query) && Array.isArray(m.historySnapshot) && Array.isArray(m.lastChunksSnapshot);
@@ -1606,9 +2161,9 @@
       now.pending = false;
       now.stage = "";
       if (!versioned) {
-        now.round_id = roundId;
+        now.round_id = run.execId;
       } else if (outcome && !outcome.rejected && (outcome.adopted || outcome.saveBlocked)) {
-        now.round_id = roundId;
+        now.round_id = run.execId;
         now.versions.push(pickVersion(now));
         now.viewIndex = now.versions.length - 1;
       } else {
@@ -1621,6 +2176,7 @@
     m.process = null;
     delete m.processOpen;
     m.processAutoFolded = false;
+    m.correctionNotice=null;
     m.stage = "rewrite";
     m.text = "";
     m.citations = [];
@@ -1634,6 +2190,7 @@
       conversation_id: conv.id,
       round_id: roundId,
       op_type: "refresh",
+      input_protocol: 1,
       client_request_id: requestId,
       query: query,
       history: historySnapshot,
@@ -1658,7 +2215,7 @@
 
   // ---------- 回答版本（STEP-Q08）：本地展示缓存，默认版本以服务端为准 ----------
 
-  const VERSION_KEYS = ["round_id", "text", "citations", "refused", "role", "kind", "feedback", "logWritten", "unsaved", "saveLost", "process", "processOpen", "processAutoFolded", "assistant_msg_id", "historyRefs", "corrected"];
+  const VERSION_KEYS = ["round_id", "text", "citations", "refused", "role", "kind", "feedback", "logWritten", "unsaved", "saveLost", "process", "processOpen", "processAutoFolded", "assistant_msg_id", "historyRefs", "corrected", "correctionNotice"];
 
   function pickVersion(m) {
     const v = {};
@@ -2196,7 +2753,7 @@
     }
     const hist = ev.target.closest("[data-hist-msg]");
     if (hist) {
-      checkHistoryRef(hist.getAttribute("data-hist-conv"), hist.getAttribute("data-hist-msg"));
+      checkHistoryRef(hist.getAttribute("data-hist-conv"), hist.getAttribute("data-hist-msg"),hist.getAttribute("data-hist-source"),hist.getAttribute("data-hist-revision"));
       return;
     }
     const cite = ev.target.closest("[data-cite-path]");
@@ -2220,7 +2777,7 @@
   if (els.input) {
     els.input.addEventListener("input", function () { rememberDraft(); autosizeInput(); });
     els.input.addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter" && !ev.shiftKey) {
+      if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) {
         ev.preventDefault();
         send();
       }
@@ -2228,6 +2785,10 @@
     autosizeInput();
   }
   window.addEventListener("resize", autosizeInput);
+  document.addEventListener('visibilitychange', () => {
+    const conv = active(), card = conv && uiFor(conv.id).card;
+    if (!document.hidden && card?.state === 'waiting') recordCardDisplay(conv, card);
+  });
 
   refreshHealth();
   refreshMe();

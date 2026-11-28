@@ -125,7 +125,7 @@
 | 已登记功能的历史 | `history/*.md` 直接文件，以及生成的 `history/index.json`；不发布历史目录中的任意附件或子目录 |
 | 浏览器 manifest | 生成 `/prd/llm-manifest.json`：`scan_roots` 和 `documents[].path` 去掉物理前缀 `site/core-docs/`，移除 `exclude_roots`，增加全部输出文件的 `published_paths`；`documents[].path` 必须指向已选文件 |
 
-明确保留的非 PRD 页面也须服从逐文件清单：运营后台原型的五个文件映射为 `/admin-skin-demo/...`；`reviews/referral/summary/index.html` 与 `reviews/getnew/summary/index.html` 保留原 URL。它们不是整棵工作区或复盘目录的开放授权，也不成为问答语料。其他工作区、工程文档、归档、inbox 条目、测试、后端源码、配置和证书包不默认发布。
+明确保留的非 PRD 页面也须服从逐文件清单：运营后台原型的五个文件映射为 `/admin-skin-demo/...`；「拉新运营复盘」和「拉新与付费简报」分别保留 `/reviews/referral/summary/index.html` 与 `/reviews/getnew/summary/index.html`。它们不是整棵工作区或复盘目录的开放授权，也不成为问答语料。其他工作区、工程文档、归档、inbox 条目、测试、后端源码、配置和证书包不默认发布。
 
 所选源文件须存在且位于仓库内；发布器拒绝绝对路径、`..`、隐藏路径段、符号链接及重复复制目标。清单校验或复制失败时不替换现有 Web 目录。完整临时目录生成后才整体切换；遗留 `.www-previous` 或非发布器管理的已有目录会阻止覆盖，须先检查恢复状态。`site/release/publish-report.json` 保存文件数、功能数与 SHA-256，报告和发布器标记位于 Web 根之外。
 

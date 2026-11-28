@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Any, Awaitable, Callable
 
@@ -206,6 +207,7 @@ class MemoryIndex:
         vec: Any,
         embed: Callable[[list[str]], Awaitable[list[list[float]]]],
         owner_of: Callable[[str], str | None],
+        write_guard=None,
     ) -> None:
         if records is None:
             records = MemoryRecordRepo() if use_memory_auth() else MysqlRecordRepo()
@@ -213,6 +215,7 @@ class MemoryIndex:
         self.vec = vec
         self.embed = embed
         self.owner_of = owner_of
+        self.write_guard = write_guard or (lambda conv_id: nullcontext(True))
         self.connected = False
         self.connect_error: str | None = None
         self._tasks: set = set()
@@ -249,7 +252,10 @@ class MemoryIndex:
         if not indexable(row):
             return False
         try:
-            self._record(row, "pending")
+            with self.write_guard(row['conv_id']) as live:
+                if not live:
+                    return False
+                self._record(row, "pending")
         except Exception as exc:  # noqa: BLE001
             # 记录写不进时覆盖会显示缺失，由回填补齐
             log.warning("mem index pending record failed: %s", exc)
@@ -288,6 +294,9 @@ class MemoryIndex:
         for row in rows:
             if not indexable(row):
                 continue
+            with self.write_guard(row['conv_id']) as live:
+                if not live:
+                    continue
             text = str(row.get("content") or "")
             ranges = chunk_ranges(text)
             prev = None
@@ -301,15 +310,20 @@ class MemoryIndex:
                 vectors = await self.embed([f"{label}：{text[s:e]}" for s, e in ranges])
                 if len(vectors) != len(ranges):
                     raise ValueError("embed_count_mismatch")
-                self.vec.upsert(self._points(row, vectors, ranges))
-                self._record(row, "indexed", chunks=len(ranges), content_hash=sha256_text(text),
-                             attempts=attempts, error=None)
+                with self.write_guard(row['conv_id']) as live:
+                    if not live:
+                        continue
+                    self.vec.upsert(self._points(row, vectors, ranges))
+                    self._record(row, "indexed", chunks=len(ranges), content_hash=sha256_text(text),
+                                 attempts=attempts, error=None)
                 done["indexed"] += 1
             except Exception as exc:  # noqa: BLE001
                 code = getattr(exc, "code", None) or type(exc).__name__
                 log.warning("mem index %s failed: %s", row.get("id"), exc)
                 try:
-                    self._record(row, "failed", attempts=attempts, error=str(code)[:64])
+                    with self.write_guard(row['conv_id']) as live:
+                        if live:
+                            self._record(row, "failed", attempts=attempts, error=str(code)[:64])
                 except Exception:  # noqa: BLE001
                     pass
                 done["failed"] += 1
@@ -324,7 +338,7 @@ class MemoryIndex:
         for cid in conv_ids:
             total["convs"] += 1
             try:
-                rows = [r for r in msgs.admin_messages(cid) if indexable(r)]
+                rows = [r for r in msgs.business_rows(msgs.admin_messages(cid)) if indexable(r)]
                 recs = {r["msg_id"]: r for r in self.records.list_conv(cid)}
             except Exception as exc:  # noqa: BLE001
                 log.warning("mem backfill %s read failed: %s", cid, exc)

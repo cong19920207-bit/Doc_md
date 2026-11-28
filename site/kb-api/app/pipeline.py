@@ -279,6 +279,13 @@ def build_rewrite_user(original: str, history_lines: list[str], core_docs_root=N
     )
 
 
+def vip_recharge_amount(query: str) -> bool:
+    return bool(re.search(r"VIP\s*(?:等级\s*)?\d+|VIP.{0,5}\d+\s*级", query, re.I)
+                and "充值" in query and re.search(r"美[元金]|USD|\$", query, re.I)
+                and re.search(r"多少|金额|价格|所需|需要", query)
+                and not re.search(r"(?:仅|只|限定|指定).{0,8}(?:来源|文档|资料|说明)|(?:不|无需)充值", query))
+
+
 class Pipeline:
     def __init__(self, store: VectorStore, models: ModelClients, config_getter: Callable[[], dict]) -> None:
         self.store = store
@@ -304,7 +311,11 @@ class Pipeline:
             {"role": "user", "content": user},
         ]
         raw = await self.models.rewrite(messages, temperature=float(cfg.get("temperature") or 0))
-        return parse_rewrite_v3(raw, cfg.get("_task_ids"))
+        rewrite = parse_rewrite_v3(raw, cfg.get("_task_ids"))
+        if rewrite.get("status") == "ready" and vip_recharge_amount(original):
+            # A level price combines two explicit business objects. Keep both in the reranker’s per-feature floor.
+            rewrite["named_feature_ids"] = list(dict.fromkeys([*rewrite["named_feature_ids"], "vip", "recharge"]))
+        return rewrite
 
     async def retrieve(
         self,
@@ -316,6 +327,10 @@ class Pipeline:
         k = int(cfg.get("recall_k") or settings.DEFAULT_K)
         original = scoped_original(original, cfg)
         query_text = f"{original}\n{rewrite_query}"
+        observe = cfg.get('_observe_retrieval')
+        if observe:
+            observe({'state': 'sent', 'effective_text': original, 'rewrite_query': rewrite_query,
+                     'query_text': query_text, 'named_feature_ids': list(named_ids)})
         vectors = await self.models.embed([query_text])
         vector = vectors[0]
         lanes: list[dict] = []
@@ -416,6 +431,10 @@ class Pipeline:
             "本轮点名功能：" + json.dumps(named, ensure_ascii=False) + "\n"
             "本轮无对应证据的点名功能：" + json.dumps(empty_named, ensure_ascii=False) + "\n"
         )
+        if vip_recharge_amount(original):
+            extra += ("用户询问以法币充值达到 VIP 等级所需的金额。请以本轮资料逐项核实该等级的财富值门槛、"
+                      "哪些充值可累计及金币与财富值的关系、对应币种完整的充值档位或价格。"
+                      "回答中说明各项有据的规则和仍缺的计算条件。金额须与同一业务、币种及适用条件对应。\n")
         if empty_named:
             extra += "以下点名功能本轮无块，必须声明这些功能本轮未提供对应证据，不代表全知识库没有规则：" + ", ".join(empty_named) + "。\n"
         # STEP-Q13：任务说明（执行/未完成/不执行与回答约束）送达 Generate；无任务准备时不加

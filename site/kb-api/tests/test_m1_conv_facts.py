@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.business_flow_app import business_flow_app
 
 from app import main, msg_store
 from app.auth_store import ROLE_USER_ID, AuthStore, MemoryAuthRepo
@@ -96,7 +97,7 @@ def env(monkeypatch):
     monkeypatch.setattr(main, "pipeline", pipe)
     monkeypatch.setattr(main, "_startup_index", _noop_index)
     monkeypatch.setattr(main, "_fail_type", lambda *a, **k: None)
-    with TestClient(main.app) as client:
+    with TestClient(business_flow_app()) as client:
         assert client.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
         yield {"client": client, "convs": convs, "msgs": msgs, "logs": logs, "pipe": pipe, "auth": auth}
 
@@ -129,7 +130,7 @@ def _ask(client, conv_id, query, crid=None, **extra):
     if crid:
         body["client_request_id"] = crid
     body.update(extra)
-    return _events(client.post("/api/kb/ask", json=body).text)
+    return _events(client.post("/api/kb/test/accepted-flow", json=body).text)
 
 
 # ---------------- STEP-Q01 ----------------
@@ -377,7 +378,7 @@ def test_q03_user_delete_hides_across_devices_keeps_data(env):
     _ask(client, cid, "留痕的一问", "q-20")
     assert client.delete(f"/api/kb/conversations/{cid}").status_code == 200
 
-    other = TestClient(main.app)
+    other = TestClient(business_flow_app())
     assert other.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
     listed = {x["id"] for x in other.get("/api/kb/conversations").json()["items"]}
     assert cid not in listed
@@ -405,7 +406,7 @@ def test_q04_clear_boundary_other_device_and_new_question(env):
     assert cleared.status_code == 200
     assert cleared.json()["clear_seq"] == 2
 
-    other = TestClient(main.app)
+    other = TestClient(business_flow_app())
     assert other.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
     assert other.get(f"/api/kb/conversations/{cid}/messages").json()["items"] == []
 

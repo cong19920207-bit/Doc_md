@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hayyo 知识工作台</title>
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="qa.css">
+  <link rel="stylesheet" href="qa.css?v=20261128-correction-position">
   <link rel="stylesheet" href="workbench.css">
   <!-- 主题运行时：空存储使用暖夜；保留已有合法偏好 -->
   <script src="theme-preview.js"></script>
@@ -134,7 +134,8 @@
           </section>
           <div id="qaMessages" class="qa-messages"></div>
           <div class="qa-composer">
-            <div class="qa-composer-box">
+            <div id="qaCorrectionDock" class="qa-correction-dock" hidden></div>
+            <div id="qaComposerBox" class="qa-composer-box">
               <textarea id="qaInput" rows="1" aria-label="问题" placeholder="描述你想核对的问题…"></textarea>
               <div class="qa-composer-bar">
                 <span class="qa-input-shortcut">Enter 发送 · Shift+Enter 换行</span>
@@ -167,6 +168,6 @@
   <script src="kb-md.js"></script>
   <script src="kb.js"></script>
   <script src="app.js"></script>
-  <script src="qa.js"></script>
+  <script src="qa.js?v=20261128-correction-position"></script>
 </body>
 </html>

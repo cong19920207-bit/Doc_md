@@ -29,7 +29,8 @@ def test_process_is_detailed_persisted_and_does_not_add_model_calls(env):
     stages = [s['stage'] for s in process['steps']]
     assert stages == ['route', 'task_prep', 'rewrite', 'retrieve', 'rerank', 'generate', 'check']
     assert all(s['state'] == 'done' for s in process['steps'])
-    assert '按原句查询规则' in json.dumps(process, ensure_ascii=False)
+    task_step = next(s for s in process['steps'] if s['stage'] == 'task_prep')
+    assert task_step['details'] == ['VIP 保级和退款规则']
     sources = next(s['sources'] for s in process['steps'] if s['stage'] == 'rerank')
     assert sources[0]['path'] == 'a.md'
     assert 'content' not in sources[0]

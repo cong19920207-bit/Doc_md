@@ -16,7 +16,8 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import listing, settings
+from . import correction_notice, correction_audit, correction_sources, correction_ops_view
+from . import listing, settings, input_dispatch
 from .answer_process import AnswerProcess, answer_history, process_for_row
 from .auth_store import (
     AUDIT_FIELDS,
@@ -38,7 +39,13 @@ from .indexer import Indexer
 from .aliases import c20_display_name
 from .l1 import as_history, assemble_from_ids, assemble_l1, snapshot_meta
 from .logs import RUNTIME_SCHEMA_VER, STATUS_KEYS, LogStore
-from .msg_store import DuplicateRequest, MsgStore
+from .correction_lexicon import Lexicon
+from .correction_routes import configuration_router
+from .question_inputs import QuestionInputs
+from .question_routes import input_router, guarded
+from .auth_store import use_memory_auth
+from .msg_store import MysqlMsgRepo, DuplicateRequest, MsgStore
+from . import question_amendments, input_constraints
 from .migrate import migrate_legacy
 from .memory_index import MemoryIndex, QdrantMemoryVec
 from .memory_tool import MemoryScope, MemoryTool
@@ -117,6 +124,7 @@ logs = LogStore()
 auth = AuthStore()
 convs = ConvStore()
 msgs = MsgStore()
+inputs = QuestionInputs()
 diag = DiagLog()
 purge_book = PurgeBook()
 issues = IssueBook()
@@ -167,11 +175,12 @@ def _conv_owner(conv_id: str) -> str | None:
 
 
 # STEP-Q14：对话记忆派生索引；消息保存成功后经 on_saved 交给后台写入
-mem_index = MemoryIndex(None, QdrantMemoryVec(store.client), models.embed, _conv_owner)
+mem_index = MemoryIndex(None, QdrantMemoryVec(store.client), models.embed, _conv_owner,
+                        write_guard=(lambda cid: inputs.surviving_conversation(cid)) if not use_memory_auth() else None)
 
 
 def _msg_saved(row: dict) -> None:
-    mem_index.note_saved(row)
+    mem_index.note_saved(msgs.business_rows([row])[0])
 
 
 msgs.on_saved = _msg_saved
@@ -237,20 +246,36 @@ async def lifespan(_app: FastAPI):
     auth.sync_super_perms()
     convs.ensure_schema()
     msgs.ensure_schema()
+    if not use_memory_auth():
+        inputs.ensure_schema()
     purge_book.ensure_schema()
     issues.ensure_schema()
     index_tasks.ensure_schema()
     # STEP-Q06：旧云端历史迁入消息表；失败只记报告，不阻断启动
     try:
-        migrate_legacy(convs, msgs, logs)
+        migrate_legacy(convs, msgs, logs, filter_messages=inputs.filter_legacy if isinstance(msgs.repo,MysqlMsgRepo) else None)
     except Exception:  # noqa: BLE001
         log.exception("q06 migrate failed")
     mem_index.ensure_schema()
     asyncio.create_task(_startup_all())
+    if not use_memory_auth():
+        recover_inputs()
     yield
 
 
 app = FastAPI(title="Hayyo kb-api", lifespan=lifespan)
+lexicon = Lexicon()
+def _correction_read(request, ident):
+    if not auth.record_sensitive_read(actor=request.state.account, object_type='correction_input',
+                                      object_id=ident, ip=_client_ip(request)):
+        diag.record('audit_write_fail', 'sensitive_read')
+    return True
+
+
+app.include_router(correction_audit.audit_router(inputs, lambda a,p: auth.has_perm(a,p), _correction_read))
+app.include_router(correction_sources.router(inputs, lexicon, lambda a,p: auth.has_perm(a,p), _correction_read))
+app.include_router(input_router(inputs,lexicon,lambda account,perm: auth.has_perm(account,perm)))
+app.include_router(configuration_router(lexicon, lambda account, perm: auth.has_perm(account, perm)))
 
 
 @app.middleware("http")
@@ -400,8 +425,12 @@ def _ops_perm(method: str, path: str) -> str | tuple[str, ...] | None:
     # STEP-A07：历史消息正文不因执行详情里有快照 id 就对「问答明细」开放
     if method == "GET" and path.startswith("/api/kb/rounds/") and "/context/" in path:
         return "对话审计"
+    if method == "GET" and path.startswith("/api/kb/rounds/") and path.endswith("/stream"):
+        return "知识问答"
     if method == "GET" and path.startswith("/api/kb/rounds/") and "/feedback" not in path and not _is_exec_status(path):
         return "问答明细"
+    if method == "GET" and (path == "/api/kb/admin/input-corrections" or path.startswith("/api/kb/admin/input-corrections/")):
+        return "对话审计"
     if method == "GET" and (path == "/api/kb/admin/conversations" or path.startswith("/api/kb/admin/conversations/")):
         return "对话审计"
     if path == "/api/kb/admin/issues" or path.startswith("/api/kb/admin/issues/"):
@@ -923,6 +952,13 @@ async def put_conversation(conv_id: str, request: Request):
     # 已有服务端消息时，旧客户端整包 payload 不能覆盖这些原文
     if "messages" in body and msgs.has_messages(conv_id):
         body = {k: v for k, v in body.items() if k != "messages"}
+    elif isinstance(body.get("messages"),list) and isinstance(msgs.repo,MysqlMsgRepo):
+        if not convs.get_owned(str(account["id"]),conv_id):
+            return _conv_not_found()
+        try:
+            body=dict(body,messages=inputs.filter_legacy(conv_id,body["messages"]))
+        except Exception:
+            return listing.error(503,"会话暂存暂时不可用","input_unavailable")
     row = convs.update(str(account["id"]), conv_id, body)
     if not row:
         return _conv_not_found()
@@ -952,11 +988,24 @@ async def get_answer_history(conv_id: str, request: Request):
     account, err = _require_account(request)
     if err:
         return err
-    if not convs.get_owned(str(account["id"]), conv_id):
+    conversation = convs.get_owned(str(account["id"]), conv_id)
+    if not conversation:
         return _conv_not_found()
+    if not msgs.has_messages(conv_id) and conversation.get('messages') and isinstance(msgs.repo,MysqlMsgRepo):
+        filtered=inputs.filter_legacy(conv_id,conversation['messages'])
+        if filtered!=conversation['messages']:
+            return {'messages':filtered,'authoritative':True}
     rows = msgs.effective_messages(conv_id)
-    return {"messages": answer_history(rows, lambda eid: logs.get_round(eid) if eid else None),
-            "authoritative": msgs.has_messages(conv_id)}
+    messages = answer_history(rows, lambda eid: logs.get_round(eid) if eid else None)
+    if isinstance(msgs.repo, MysqlMsgRepo):
+        versions = [v for m in messages for v in m.get('versions', [])]
+        notices = correction_notice.for_executions(inputs, conv_id, [v['round_id'] for v in versions if v['round_id']])
+        for message in messages:
+            for version in message.get('versions', []):
+                version['correctionNotice'] = notices.get(version['round_id'])
+            if message.get('versions'):
+                message['correctionNotice'] = notices.get(message['round_id'])
+    return {"messages": messages, "authoritative": msgs.has_messages(conv_id)}
 
 
 @app.get("/api/kb/conversations/{conv_id}/messages")
@@ -979,7 +1028,7 @@ async def list_conversation_messages(conv_id: str, request: Request, after_seq: 
 
 
 @app.get("/api/kb/conversations/{conv_id}/messages/{msg_id}")
-async def get_history_message(conv_id: str, msg_id: str, request: Request):
+async def get_history_message(conv_id: str, msg_id: str, request: Request, text_source: str = "raw", input_revision_id: str = ""):
     """STEP-Q20（S01 §20.2）：点击历史引用时按当前可见性复核：本人、未隐藏、在清空边界之后才返回原文；
     否则统一 404，不借旧链接或缓存恢复内容。"""
     account, err = _require_account(request)
@@ -995,7 +1044,15 @@ async def get_history_message(conv_id: str, msg_id: str, request: Request):
         return listing.error(503, "此前内容暂时无法读取", "source_unavailable")
     if not rows or int(rows[0]["round_seq"]) <= int(boundary):
         return listing.error(404, "此前内容已不可查看", "message_not_found")
-    return {"ok": True, "message": MsgStore.public(rows[0])}
+    if text_source not in ("raw","revision"):
+        return listing.error(422,"引文来源无效","invalid_source")
+    if input_revision_id or text_source=="revision":
+        resolved=msgs.business_rows(rows)[0]
+        if not input_revision_id or resolved.get("input_revision_id")!=input_revision_id:
+            return listing.error(404,"引文版本不可用","message_not_found")
+        if text_source=="revision":
+            rows=[resolved]
+    return {"ok": True, "message": MsgStore.public(rows[0]),"text_source":text_source,"input_revision_id":input_revision_id or None}
 
 
 @app.post("/api/kb/conversations/{conv_id}/clear")
@@ -1039,6 +1096,10 @@ async def retry_save_reply(conv_id: str, request: Request):
         body = {}
     if not isinstance(body, dict):
         body = {}
+    return _repair_saved_reply(conv_id, str(body.get("exec_id") or ""))
+
+
+def _repair_saved_reply(conv_id, want):
     try:
         blocked = convs.save_block_of(conv_id)
     except Exception as exc:  # noqa: BLE001
@@ -1046,7 +1107,6 @@ async def retry_save_reply(conv_id: str, request: Request):
         return _retry_save_fail(None)
     if not blocked:
         return {"ok": True, "unblocked": True, "already": True}
-    want = str(body.get("exec_id") or "")
     if want and want != blocked:
         return JSONResponse(
             {"ok": False, "code": "exec_mismatch", "message": "要保存的回答与当前待保存的不一致", "blocked_exec_id": blocked},
@@ -1085,6 +1145,9 @@ async def retry_save_reply(conv_id: str, request: Request):
         return _retry_save_fail(blocked)
     # 补写只更新保存状态，执行本身的业务结果与状态不变
     logs.update_round(blocked, {"msg_save": "saved", "assistant_msg_id": row["id"], "pending_reply": None})
+    if isinstance(msgs.repo, MysqlMsgRepo):
+        input_dispatch.record_facts(inputs, blocked, delivery={'assistant_msg_id':row['id'],
+            'version_no':row.get('version_no'),'adopted':row.get('_adopted'),'msg_save':'saved'})
     _PENDING_REPLIES.pop(blocked, None)
     try:
         convs.clear_save_block(conv_id, blocked)
@@ -1233,6 +1296,21 @@ def _clear_segment(round_seq: int, bounds: list[int]) -> int:
         if round_seq <= b:
             return i
     return len(bounds)
+
+
+@app.get("/api/kb/admin/conversations/{conv_id}/inputs/{ident}")
+def audit_conversation_input(conv_id: str,ident: str,request: Request):
+    account=request.state.account
+    if not auth.has_perm(account,"对话审计"):
+        return _deny(403,"需要对话审计权限")
+    try:
+        row=inputs.audit_read(conv_id,ident)
+    except Exception:
+        return listing.error(503,"无法读取纠错记录","read_failed")
+    if row is None:
+        return listing.error(404,"输入记录不可用","not_found")
+    _correction_read(request, ident)
+    return row
 
 
 @app.get("/api/kb/admin/conversations/{conv_id}")
@@ -1427,8 +1505,17 @@ async def admin_purge_conversation(conv_id: str, request: Request):
         auth.finish_audit(audit_id, 'failed', error_code='barrier_failed', detail={'purge_id': op['id']})
         return listing.error(503, '阻断会话读取失败，未继续删除正文', 'barrier_failed', operation=_purge_public(op))
     try:
-        issues.invalidate_conv(conv_id)
-        test_book.invalidate(conv_id)
+        cleanup_errors = []
+        cleanups = [issues.invalidate_conv, test_book.invalidate]
+        if isinstance(msgs.repo, MysqlMsgRepo):
+            cleanups.append(lexicon.remove_sources)
+        for cleanup in cleanups:
+            try:
+                cleanup(conv_id)
+            except Exception as exc:
+                cleanup_errors.append(type(exc).__name__)
+        if cleanup_errors:
+            raise RuntimeError(', '.join(cleanup_errors))
     except Exception as exc:  # noqa: BLE001
         op.update(status='partial', derived='failed', error='managed_copies_failed')
         purge_book.repo.update(op['id'], {'status': 'partial', 'derived': 'failed', 'error': 'managed_copies_failed'})
@@ -1585,6 +1672,8 @@ async def admin_issue_note(issue_id: str, request: Request):
 async def admin_audits(
     action: str = "",
     actor: str = "",
+    since: str = "",
+    until: str = "",
     result: str = "",
     object: str = "",  # noqa: A002
     object_type: str = "",
@@ -1603,7 +1692,17 @@ async def admin_audits(
         "object": object, "object_type": object_type, "op_id": op_id,
     }
     try:
+        date_range=listing.day_range(since,until)
+        if date_range:
+            filters.update({key:date_range[key] for key in ('start_utc','end_utc')})
+    except listing.BadRange as exc:
+        return listing.error(400,str(exc),exc.code)
+    try:
         rows, has_more = auth.repo.page_audits(filters, before, size)
+        extra, extra_more = correction_ops_view.page(lexicon,filters,before,size,_account_usernames() if lexicon.path.is_file() else {})
+        ordered=sorted([*rows,*extra],key=lambda r:(listing.time_key(r['created_at']),r['id']),reverse=True)
+        has_more=has_more or extra_more or len(ordered)>size
+        rows=ordered[:size]
     except Exception as exc:  # noqa: BLE001
         log.warning("page audits failed: %s", exc)
         return listing.error(503, "操作记录暂时无法读取", "list_unavailable")
@@ -1817,6 +1916,8 @@ async def admin_feedback_detail(exec_id: str, request: Request):
         if logs.last_error:
             return listing.error(503, "反馈记录暂时无法读取", "list_unavailable")
         return listing.error(404, "未找到该执行", "not_found")
+    if row.get("conv_id") and convs.is_purged(row["conv_id"]):
+        return listing.error(404,"未找到该执行","not_found")
     if not row.get("feedback"):
         return listing.error(404, "该执行没有反馈", "not_found")
     names = _account_usernames()
@@ -1831,6 +1932,8 @@ async def admin_feedback_detail(exec_id: str, request: Request):
             found = {m["id"]: m for m in msgs.get_by_ids(cid, ids)}
             rated = found.get(str(row.get("assistant_msg_id") or ""))
             user = found.get(str(row.get("user_msg_id") or ""))
+            if user and isinstance(msgs.repo, MysqlMsgRepo):
+                user = msgs.business_rows([user])[0]
             if row.get("logical_round_id"):
                 for m in msgs.round_rows(cid, str(row["logical_round_id"])):
                     if m["role"] != "assistant":
@@ -2906,7 +3009,7 @@ async def memory_coverage(conv_id: str = ""):
     rows = []
     try:
         rows = msgs.admin_messages(conv_id)
-        cov = mem_index.coverage(conv_id, rows)
+        cov = mem_index.coverage(conv_id, msgs.business_rows(rows))
     except Exception as exc:  # noqa: BLE001
         log.warning("memory coverage failed: %s", exc)
         return listing.error(503, "覆盖暂时无法计算", "list_unavailable")
@@ -3114,7 +3217,11 @@ async def get_round(round_id: str, request: Request):
     ):
         diag.record("audit_write_fail", "sensitive_read", exec_id=round_id)
     shown = _attach_username(row, "user_id")
-    shown["view"] = build_exec_view(row)
+    if isinstance(msgs.repo, MysqlMsgRepo):
+        binding = input_dispatch.execution_facts(inputs, round_id)
+        if binding:
+            shown['input_execution'] = binding
+    shown["view"] = build_exec_view(shown)
     shown["actual_usage"] = summarize_usage([row])
     return shown
 
@@ -3360,13 +3467,13 @@ def _refresh_l1(conv_id: str, user_row: dict) -> tuple[dict, dict]:
     extra: dict = {"snapshot_source": src_exec or None}
     if isinstance(pairs, list):
         ids = [i for p in pairs if isinstance(p, (list, tuple)) for i in p]
-        l1 = assemble_from_ids(msgs.get_by_ids(conv_id, ids), pairs)
+        l1 = assemble_from_ids(msgs.business_rows(msgs.get_by_ids(conv_id, ids)), pairs)
         if l1["missing"]:
             extra["snapshot_limited"] = "missing_messages"
             extra["l1_missing"] = l1["missing"]
         return l1, extra
     # 旧快照（Q08 前）没有消息 id：退化为原问题之前的当前版本，并标明限制
-    before = [m for m in msgs.effective_messages(conv_id) if int(m["round_seq"]) < int(user_row["round_seq"])]
+    before = [m for m in msgs.business_rows(msgs.effective_messages(conv_id)) if int(m["round_seq"]) < int(user_row["round_seq"])]
     extra["snapshot_limited"] = "legacy_snapshot"
     return assemble_l1(before), extra
 
@@ -3422,12 +3529,12 @@ def _close_timed_out(run: dict) -> dict | None:
             "process": process.snapshot() if process else None}
 
 
-async def _ask_events(request: Request, body: dict) -> AsyncIterator[bytes]:
+async def _ask_events(request: Request, body: dict, runtime=None) -> AsyncIterator[bytes]:
     run: dict = {}
     queue: asyncio.Queue = asyncio.Queue()
 
     async def consume() -> None:
-        async for chunk in _ask_flow(request, body, run):
+        async for chunk in (_ask_flow(request,body,run,runtime) if runtime else _ask_flow(request,body,run)):
             queue.put_nowait(chunk)
 
     async def worker() -> None:
@@ -3499,10 +3606,12 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
     _memory_tool = deps.get('memory_tool', globals()['_memory_tool'])
     _PENDING_REPLIES = deps.get('pending_replies', globals()['_PENDING_REPLIES'])
     # STEP-Q19（G-E02）：执行总截止从接受时起算，沿用执行权租期时长；续租不延长它
-    deadline = time.monotonic() + RUN_LEASE_SEC
+    deadline = deps.get("deadline",time.monotonic() + RUN_LEASE_SEC)
     conv_id = str(body.get("conversation_id") or uid("c"))
     round_id = str(body.get("round_id") or uid("r"))
-    original = str(body.get("query") or "").strip()
+    original = str(body.get("query") or "")
+    if not deps.get("admitted_user"):
+        original=original.strip()
     accepted = deps.get('config') or config_store.accept_config()
     cfg = {k: accepted.get(k) for k in ("recall_k", "rerank_n", "history_turns", "temperature", "system_prompt", "rewrite_prompt")}
     cfg["prompts"] = accepted.get("prompts") or {}
@@ -3522,7 +3631,8 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
     # STEP-Q08：刷新指向的逻辑回合；未带时按旧客户端刷新处理（不写消息、不出新版本）
     target_round_id = (str(body.get("logical_round_id") or "").strip()[:64] or None) if op_type == "refresh" else None
     binding = config_binding(accepted)
-    log_ok = logs.insert_running({
+    admitted = deps.get("admitted_user")
+    log_ok = bool(admitted) or logs.insert_running({
         "round_id": round_id,
         "conv_id": conv_id,
         "original_query": original,
@@ -3553,6 +3663,8 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
     task_facts = TaskFacts()
     run['task_facts'] = task_facts
 
+    retrieval_observed = False
+
     def emit(event: str, data: dict) -> str:
         changed = process.observe(event, data)
         if changed and log_ok and not convs.is_purged(conv_id):
@@ -3561,6 +3673,9 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
             return _sse("process", {"exec_id": round_id, "process": process.snapshot()})
         if event in ("done", "error", "refuse"):
             data = dict(data, exec_id=round_id, process=process.snapshot())
+            if deps.get('input_source'):
+                source = deps['input_source']
+                data['correction_notice'] = correction_notice.notice(source, source['spans'], retrieval_observed)
         encoded = _sse(event, data)
         if changed and event not in ("done", "error", "refuse"):
             encoded += _sse("process", {"exec_id": round_id, "process": process.snapshot()})
@@ -3714,6 +3829,15 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
             statuses["runtime_save"] = "saved" if logs.update_round(round_id, payload) else "partial"
             if statuses["runtime_save"] == "partial":
                 diag.record("runtime_update_fail", "final_update", conv_id=conv_id, exec_id=round_id)
+        if deps.get('input_source'):
+            record = (logs.get_round(round_id) or {}).get('evidence_check') or {}
+            input_dispatch.record_facts(inputs, round_id, delivery={
+                'delivered': bool(reply and (status in _DELIVERED_STATUS if delivered is None else delivered)),
+                'assistant_msg_id': reply_info['assistant_msg_id'], 'version_no': reply_info['version_no'],
+                'adopted': reply_info['adopted'], 'msg_save': reply_info['msg_save'],
+            }, evidence_check={'status': check_status, 'rounds': [
+                {k: r.get(k) for k in ('check_status','draft_hash')} for r in record.get('rounds', [])
+            ], 'repair_count': call_usage['repair'], 'final_hash': record.get('final_hash')})
         exec_info["statuses"] = statuses
         # 终态已落定才放执行权：保存阻塞已先写入，另一设备不会趁隙抢发
         release()
@@ -3735,7 +3859,14 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
             "error_type": exec_info["error_type"],
         }
 
-    if original or target_round_id:
+    if admitted:
+        user_row = admitted
+        run.update(conv_id=conv_id,exec_id=round_id,user_row=user_row)
+        usage_ledger.identity(user_row["round_id"],user_row["id"])
+        usage_ledger.save()
+        yield emit("accepted",{"conversation_id":conv_id,"logical_round_id":user_row["round_id"],"exec_id":round_id,
+                               "op_type":op_type,"user_msg_id":user_row["id"],"seq":user_row["seq"]}).encode("utf8")
+    elif original or target_round_id:
         err: tuple[str, str] | None = None
         dup: dict | None = None
         err_extra: dict = {}
@@ -3857,13 +3988,18 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
                 l1, snap_extra = _refresh_l1(conv_id, user_row)
             else:
                 l1 = assemble_l1(
-                    msgs.effective_messages(conv_id),
+                    msgs.business_rows(msgs.effective_messages(conv_id)),
                     exclude_round_id=(user_row or {}).get("round_id"),
                 )
         except Exception as exc:  # noqa: BLE001
             log.warning("assemble L1 failed: %s", exc)
             l1 = None
         if l1 is not None:
+            if deps.get('input_source') and user_row:
+                amendments=question_amendments.for_history(inputs,conv_id,user_row['seq'],l1['turns'])
+                for turn in l1['turns']:
+                    if turn['round_id'] in amendments:
+                        turn['task_amendments']=amendments[turn['round_id']]
             history = as_history(l1)
             l1_turns = list(l1["turns"])
             snap = snapshot_meta(l1)
@@ -3893,7 +4029,7 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
     carry: dict | None = None
     if user_row is not None:
         try:
-            carry = find_carry(msgs.effective_messages(conv_id), int(user_row["seq"]), logs.get_round)
+            carry = find_carry(msgs.business_rows(msgs.effective_messages(conv_id)), int(user_row["seq"]), logs.get_round)
         except Exception as exc:  # noqa: BLE001
             log.warning("carry lookup failed: %s", exc)
             carry = None
@@ -3903,6 +4039,8 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
     yield emit("stage", {"stage": "route", "round_id": round_id}).encode("utf-8")
     usage_step("router")
     call_usage["router"] += 1
+    if admitted and not deps.get('legacy_refresh'):
+        input_dispatch.external(inputs,round_id)
     try:
         routed = await router.route(original, l1_turns, cfg, carry=carry_prompt)
     except RouterError as exc:
@@ -3966,16 +4104,34 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
         }).encode("utf-8")
         return
 
+    if deps.get('input_source') and op_type=='send':
+        change=question_amendments.resolve(inputs,session_uid,conv_id,deps['input_source']['input_id'],round_id,user_row,original)
+        if change and change['status']=='clarify':
+            choices='、'.join(change['options'][:5])
+            text='你想更正此前哪一项？'+(' 可选问题有“'+choices+'”。' if choices else '请指出原问题或具体任务。')
+            await finish('success',{'answer':text,'c_gen':[]},reply=text,biz_result='clarify')
+            yield emit('done',dict(status='success',text=text,c_gen=[],**ids())).encode('utf-8')
+            return
+        if change:
+            carry_prompt=(carry_prompt or '')+'\n用户本次明确更正了 '+change['task_id']+'：'+change['corrected_goal']
+
     # STEP-Q13：knowledge_query / conversation_task 先做最小任务准备；失败为执行异常，不降级为单任务、不重试
     renew()
     yield emit("stage", {"stage": "task_prep", "round_id": round_id}).encode("utf-8")
     usage_step("task_prep")
     call_usage["task_prep"] += 1
     task_facts.begin(routed)
+    protected_scope=input_constraints.frozen_scope(deps.get("input_source"))
     try:
         prep = await task_preparer.prepare(
-            original, l1_turns, route, bool(routed.get("requires_history")), cfg, carry_prompt,
+            original, l1_turns, route, bool(routed.get("requires_history")),
+            dict(cfg,_input_source=deps["input_source"]) if deps.get("input_source") else cfg, carry_prompt,
         )
+        if not input_constraints.protect_tasks(prep,protected_scope):
+            text='你保留的用词可能指向不同问题，请补充希望查询的那一项。'
+            await finish('success',{'answer':text,'c_gen':[]},reply=text,biz_result='clarify')
+            yield emit('done',dict(status='success',text=text,c_gen=[],**ids())).encode('utf8')
+            return
         task_facts.begin(routed, prep)
         usage_initial_ids = [t["task_id"] for t in prep["tasks"]]
         usage_ledger.bind_tasks(usage_initial_ids)
@@ -4024,7 +4180,7 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
     track_tasks('history_binding', settled)
     recovered_text = bound_history_text(settled)
     if user_row is not None:
-        carry = selected_carry(settled, carry, msgs.effective_messages(conv_id), int(user_row["seq"]), logs.get_round)
+        carry = selected_carry(settled, carry, msgs.business_rows(msgs.effective_messages(conv_id)), int(user_row["seq"]), logs.get_round)
 
     recall_usage_ids = []
     def count_call(kind: str) -> None:
@@ -4178,7 +4334,8 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
                     else:
                         why = unresolved_reason(picked)
                 if text is None:
-                    views = tool.round_views(scope, target_ids)
+                    wants_raw=bool(re.search(r"当时.{0,6}(怎么打|原话|怎么写|原句)|最初.{0,5}(输入|写|问)|实际发送的原句",original))
+                    views = tool.quoted_views(scope,target_ids,original=True) if wants_raw else tool.round_views(scope,target_ids)
                     if views and wants_version(original):
                         versions = tool.versions(scope, views[-1]["round_id"])
                         chosen = pick_versions(original, versions)
@@ -4244,6 +4401,7 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
     task_facts.consume('rewrite', cfg['_task_ids'])
     try:
         rw = await pipeline.rewrite(scoped_original(original, cfg), history, cfg)
+        rw=input_constraints.protect_rewrite(rw,protected_scope,scoped_original(original,cfg))
         rewrite_settled = apply_rewrite_gaps(settled, rw, original, carry_prompt)
         track_tasks('rewrite', rewrite_settled)
     except RewriteInvalid as exc:
@@ -4337,6 +4495,7 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
             task_facts.consume('rewrite', cfg['_task_ids'])
             try:
                 rw = await pipeline.rewrite(effective_query_input(settled), history, cfg)
+                rw=input_constraints.protect_rewrite(rw,protected_scope,effective_query_input(settled))
                 settled = apply_rewrite_gaps(settled, rw, original, carry_prompt)
                 track_tasks('rewrite_retry', settled)
                 rw_status = rw.get("status") or "ready"
@@ -4448,7 +4607,14 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
     exec_info["used_knowledge_rag"] = True
     task_facts.consume('retrieve', effective['task_ids'])
     try:
-        retrieved = await pipeline.retrieve(effective["text"], rw["rewrite_query"], rw["named_feature_ids"], cfg)
+        retrieval_config = cfg
+        if deps.get('input_source'):
+            def observe_retrieval(parameters):
+                nonlocal retrieval_observed
+                input_dispatch.record_facts(inputs, round_id, retrieval=parameters)
+                retrieval_observed = True
+            retrieval_config = dict(cfg, _observe_retrieval=observe_retrieval)
+        retrieved = await pipeline.retrieve(effective["text"], rw["rewrite_query"], rw["named_feature_ids"], retrieval_config)
     except ModelError as exc:
         kind = "missing_key" if exc.code == "missing_key" else (
             "index_not_ready" if "qdrant" in exc.message.lower() else "retrieve_fail"
@@ -4749,7 +4915,10 @@ async def exec_status(exec_id: str, request: Request):
         live = exec_id in _LIVE_EXECS
         inter = convs.interaction(convs.admin_get(conv_id) or {"id": conv_id})
         holding = inter.get("running_exec_id") == exec_id
-        if not live and not holding:
+        persisted = input_dispatch.phase(inputs,exec_id) if exec_id.startswith(("qi-","qr-")) else None
+        if not live and persisted in ("pending","external"):
+            schedule_input(exec_id)
+        if not live and not holding and persisted not in ("pending","external"):
             # 本进程没有在跑、租期也已不属于它：服务重启或崩溃遗留，只读地按中断报告，不写库
             state, derived = "interrupted", True
     terminal = state in _TERMINAL_EXEC
@@ -4776,6 +4945,8 @@ async def exec_status(exec_id: str, request: Request):
         "logical_round_id": row.get("logical_round_id"),
         "op_type": row.get("op_type"),
         "terminal": terminal,
+        "correction_notice": correction_notice.for_executions(inputs, conv_id, [exec_id]).get(exec_id)
+            if isinstance(msgs.repo, MysqlMsgRepo) else None,
         "derived": derived,
         "status": row.get("status"),
         "statuses": statuses,
@@ -4824,12 +4995,200 @@ async def chunk_source(path: str = "", chunk_id: str = "", content_hash: str = "
 @app.post("/api/kb/ask")
 async def ask(request: Request):
     body = await request.json()
-    return StreamingResponse(
-        _ask_events(request, body),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    if not isinstance(body, dict):
+        return listing.error(422, "无效的提问", "invalid_input")
+    if body.get("input_protocol")==1 and body.get("op_type")=="refresh":
+        conv,logical,key=[body.get(k) for k in ("conversation_id","logical_round_id","client_request_id")]
+        if not all(isinstance(v,str) and 0<len(v)<=64 for v in (conv,logical,key)):
+            return listing.error(422,'需要原回答和操作标识','invalid_refresh')
+        try:
+            result=guarded(request,auth.has_perm,lambda actor:input_dispatch.regenerate(
+                inputs,actor,request.state.session_id,conv,logical,key,config_store.accept_config,
+                lambda:auth.has_perm(auth.get_live_account(request.state.session_id),'知识问答')))
+        except PermissionError:
+            return _deny(403,'知识问答权限已失效')
+        if isinstance(result,Response):
+            return result
+        exec_id=result['exec_id']
+        if result.get('existing') or result['user']['input_id']:
+            if not result.get('existing'):
+                schedule_input(exec_id)
+            return {'exec_id':exec_id}
+        user=result['user']
+        args={'conversation_id':conv,'round_id':exec_id,'op_type':'refresh','logical_round_id':logical,'query':user['content']}
+        runtime={'admitted_user':user,'legacy_refresh':True,'config':result['config'],
+                 'deadline':time.monotonic()+(result['deadline']-inputs.clock()).total_seconds()}
+        return StreamingResponse(_ask_events(request,args,runtime),media_type='text/event-stream',
+                                 headers={'X-KB-Execution':exec_id,'Cache-Control':'no-store'})
+    prepared = None
+    if body.get("op_type") != "refresh" and all(isinstance(body.get(k), str) and body[k]
+            for k in ("conversation_id", "client_request_id", "query")):
+        prepared = guarded(request, auth.has_perm, lambda actor: inputs.prepare(
+            lexicon, actor, body["conversation_id"], body["client_request_id"], body["query"],
+            legacy_round=body.get("round_id") if body.get("input_protocol")!=1 and isinstance(body.get("round_id"),str) else None))
+    if body.get("input_protocol") == 1:
+        if prepared is None:
+            return listing.error(422, "缺少会话、问题或发送标识", "invalid_input")
+        return prepared
+    # Static pages consume an SSE error packet even on regeneration. No execution/stream worker is started.
+    message = "请刷新到新版问答页面后继续。"
+    if isinstance(prepared, Response):
+        message += "本次输入未能完成登记。"
+    response=Response(content=_sse("error", {"type": "conversation_busy" if body.get("op_type")=="refresh" else "upgrade_required",
+                                            "code":"upgrade_required","message":message}),
+                      media_type="text/event-stream",headers={"Cache-Control":"no-store"})
+    actor=request.state.account
+    conv=body.get("conversation_id")
+    if actor and isinstance(conv,str) and len(conv)<=64 and (
+            isinstance(prepared,dict) or (body.get("op_type")=="refresh" and convs.get_owned(actor["id"],conv))):
+        from urllib.parse import quote
+        marker={'account':actor['id'],'conversation':conv,'input':prepared.get('input_id') if isinstance(prepared,dict) else None}
+        response.set_cookie('kb_qa_upgrade',quote(json.dumps(marker),safe=''),path='/',max_age=86400,samesite='strict')
+    return response
+
+
+_dispatch_feeds: dict = {}
+
+
+async def _consume_input(exec_id,feed):
+    try:
+        with input_dispatch.claim(inputs,exec_id) as job:
+            if not job:
+                return
+            remaining=(job['deadline']-inputs.clock()).total_seconds()
+            if job['exec_state'] in _TERMINAL_EXEC:
+                input_dispatch.complete(inputs,exec_id)
+                return
+            if remaining<=0 or job['phase']=='external':
+                input_dispatch.complete(inputs,exec_id,'exec_timeout' if remaining<=0 else 'service_interrupted')
+                return
+            # The worker can outlive the HTTP request. All business arguments are read from the committed facts.
+            request=Request({'type':'http','method':'POST','path':'/api/kb/ask','headers':[]})
+            request.state.account={'id':job['account_id']}
+            body={'query':input_constraints.execution_text(job),'conversation_id':job['conversation_id'],'round_id':exec_id,
+                  'op_type':job['op_type'],'logical_round_id':job['logical_round_id']}
+            user=job['user_row']
+            if job['op_type']=='send' and job['phase']=='pending':
+                try:
+                    _msg_saved(user)
+                except Exception:
+                    log.exception('Unable to mark accepted input for memory indexing')
+            runtime={'admitted_user':user,'config':job['config_snapshot'],'deadline':time.monotonic()+remaining}
+            runtime['input_source']={k:job[k] for k in ('input_id','input_revision_id','effective_text','raw_text','user_msg_id','spans','decisions','source')}
+            run={'conv_id':job['conversation_id'],'exec_id':exec_id,'user_row':user,'log_ok':True,'op_type':job['op_type']}
+            async def consume():
+                async for chunk in _ask_flow(request,body,run,runtime):
+                    feed['chunks'].append(chunk)
+                    for listener in tuple(feed['listeners']):
+                        listener.put_nowait(chunk)
+            try:
+                await asyncio.wait_for(consume(),remaining)
+            except asyncio.TimeoutError:
+                if not run.get('finished'):
+                    _close_timed_out(run)
+                input_dispatch.complete(inputs,exec_id,'exec_timeout')
+            except Exception:
+                log.exception('Accepted question dispatch failed')
+                input_dispatch.complete(inputs,exec_id,'service_interrupted')
+            else:
+                input_dispatch.complete(inputs,exec_id)
+    finally:
+        for listener in tuple(feed['listeners']):
+            listener.put_nowait(None)
+        _dispatch_feeds.pop(exec_id,None)
+        _LIVE_EXECS.discard(exec_id)
+
+
+def schedule_input(exec_id):
+    if exec_id in _dispatch_feeds:
+        return
+    feed={'chunks':[],'listeners':set()}
+    _dispatch_feeds[exec_id]=feed
+    _LIVE_EXECS.add(exec_id)
+    task=asyncio.create_task(_consume_input(exec_id,feed))
+    _EXEC_TASKS.add(task)
+    task.add_done_callback(_EXEC_TASKS.discard)
+
+
+def recover_inputs():
+    try:
+        for exec_id in input_dispatch.recoverable(inputs):
+            schedule_input(exec_id)
+    except Exception:
+        log.exception("Unable to recover committed question dispatches")
+
+
+@app.post('/api/kb/conversations/{conv}/inputs/{ident}/accept')
+async def accept_input(conv: str,ident: str,request: Request):
+    account=request.state.account
+    if not auth.has_perm(account,'知识问答'):
+        return _deny(403,'需要知识问答权限')
+    body=await request.json()
+    if not isinstance(body,dict) or not isinstance(body.get('input_revision_id'),str):
+        return listing.error(422,'需要已保存的修订','invalid_revision')
+    if body.get('manual_retry') is True:
+        def start_retry(actor):
+            with inputs.owned(actor,conv,ident) as (cur,row,_):
+                if not input_dispatch.permit_at_commit(cur,actor,request.state.session_id,
+                        lambda: auth.has_perm(auth.get_live_account(request.state.session_id),'知识问答')):
+                    raise PermissionError
+                facts=inputs._read(cur,ident)
+                if row['state']=='accepted':
+                    return inputs.public(facts)['exec_id']
+                if row['state']!='finalized' or not any(r['input_revision_id']==body['input_revision_id'] for r in facts['revisions']):
+                    raise ValueError('此定稿无法重试')
+                action=body.get('action_id')
+                if not isinstance(action,str) or not 0<len(action)<=80:
+                    raise ValueError('缺少重试标识')
+                inputs._event(cur,ident,'retry:'+action,'manual_retry',actor,{'input_revision_id':body['input_revision_id']})
+        try:
+            prior=guarded(request,auth.has_perm,start_retry)
+        except PermissionError:
+            return _deny(403,'知识问答权限已失效')
+        if isinstance(prior,Response):
+            return prior
+        if prior:
+            return {'exec_id':prior,'input_id':ident,'input_revision_id':body['input_revision_id']}
+        repair=_repair_saved_reply(conv,'')
+        if isinstance(repair,Response):
+            return repair
+        if not repair.get('ok'):
+            return listing.error(409,repair.get('message','上一条回答仍未保存'),'save_blocked')
+    def live_permission():
+        return auth.has_perm(auth.get_live_account(request.state.session_id),'知识问答')
+    try:
+        exec_id=guarded(request,auth.has_perm,lambda actor:input_dispatch.accept(
+            inputs,actor,request.state.session_id,conv,ident,body['input_revision_id'],config_store.accept_config,live_permission))
+    except PermissionError:
+        return _deny(403,'知识问答权限已失效')
+    if isinstance(exec_id,Response):
+        return exec_id
+    schedule_input(exec_id)
+    return {'exec_id':exec_id,'input_id':ident,'input_revision_id':body['input_revision_id']}
+
+
+@app.get('/api/kb/rounds/{exec_id}/stream')
+async def accepted_input_stream(exec_id: str,request: Request):
+    if not auth.has_perm(request.state.account,'知识问答'):
+        return _deny(403,'需要知识问答权限')
+    status=await exec_status(exec_id,request)
+    if isinstance(status,Response):
+        return status
+    feed=_dispatch_feeds.get(exec_id)
+    if not feed:
+        return status
+    listener=asyncio.Queue()
+    replay=list(feed['chunks'])
+    feed['listeners'].add(listener)
+    async def stream():
+        try:
+            for packet in replay:
+                yield packet
+            while True:
+                packet=await listener.get()
+                if packet is None:
+                    break
+                yield packet
+        finally:
+            feed['listeners'].discard(listener)
+    return StreamingResponse(stream(),media_type='text/event-stream',headers={'Cache-Control':'no-store','X-Accel-Buffering':'no'})

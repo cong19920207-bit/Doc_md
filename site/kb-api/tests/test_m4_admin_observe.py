@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.business_flow_app import business_flow_app
 
 from app import main
 from app.auth_store import ROLE_USER_ID, AuthStore, MemoryAuthRepo
@@ -173,9 +174,9 @@ def env(monkeypatch, tmp_path):
     diag = DiagLog(tmp_path / "data")
     monkeypatch.setattr(main, "diag", diag)
     monkeypatch.setattr(main.tls, "root", tmp_path / "tls")
-    with TestClient(main.app) as user:
+    with TestClient(business_flow_app()) as user:
         assert user.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
-        admin = TestClient(main.app)
+        admin = TestClient(business_flow_app())
         assert admin.post("/api/kb/auth/login", json={"username": "admin", "password": "secret"}).status_code == 200
         yield {"user": user, "admin": admin, "auth": auth, "convs": convs, "msgs": msgs, "logs": logs, "pipe": pipe,
                "diag": diag, "tmp": tmp_path}
@@ -186,13 +187,13 @@ def _conv(client, title="t", **body) -> str:
 
 
 def _ask(client, cid, query, crid):
-    return _last(_events(client.post("/api/kb/ask", json={
+    return _last(_events(client.post("/api/kb/test/accepted-flow", json={
         "conversation_id": cid, "query": query, "client_request_id": crid,
     }).text), "done")
 
 
 def _refresh(client, cid, lrid, crid):
-    ev = _events(client.post("/api/kb/ask", json={
+    ev = _events(client.post("/api/kb/test/accepted-flow", json={
         "conversation_id": cid, "op_type": "refresh", "logical_round_id": lrid, "client_request_id": crid,
     }).text)
     return _last(ev, "done") or _last(ev, "error")
@@ -609,7 +610,7 @@ def test_a18_t70_unauthorized_denied_anonymous_health_unchanged(env):
     assert user.get("/api/kb/admin/diagnostics").status_code == 403
     assert user.get("/api/kb/admin/diag-events").status_code == 403
     assert user.post("/api/kb/admin/diag-events/x/ack").status_code == 403
-    anon = TestClient(main.app)
+    anon = TestClient(business_flow_app())
     body = anon.get("/api/kb/health").json()
     assert set(body) == {"qdrant_ready", "config_ready", "key_dashscope", "key_deepseek",
                          "chunk_count", "index_ready", "startup_error"}
@@ -663,7 +664,7 @@ def test_a15_t49_rounds_execs_and_retransmit(env):
     base = _ask(user, cid, "VIP 保级", "o-1")
     r1 = _refresh(user, cid, base["logical_round_id"], "o-rf1")
     r2 = _refresh(user, cid, base["logical_round_id"], "o-rf2")
-    dup = _last(_events(user.post("/api/kb/ask", json={
+    dup = _last(_events(user.post("/api/kb/test/accepted-flow", json={
         "conversation_id": cid, "query": "VIP 保级", "client_request_id": "o-1"}).text), "error")
     assert dup["type"] == "duplicate_request"
     ov = admin.get("/api/kb/admin/overview").json()

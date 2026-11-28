@@ -319,6 +319,7 @@ class MysqlMsgRepo:
     def purge_conv(self, conv_id: str) -> None:
         with self._conn() as conn:
             with conn.cursor() as cur:
+                cur.execute("DELETE FROM kb_qa_inputs WHERE conversation_id=%s", (conv_id,))
                 cur.execute("DELETE FROM kb_conv_messages WHERE conv_id=%s", (conv_id,))
                 cur.execute("DELETE FROM kb_conv_clears WHERE conv_id=%s", (conv_id,))
 
@@ -529,6 +530,30 @@ class MsgStore:
         """当前有效范围：只含清空边界之后开始的回合。L1、Memory、旧版本回看都必须经此读取。"""
         boundary = self.repo.get_clear_seq(conv_id)
         return self.repo.list_range(conv_id, boundary, int(after_seq or 0), limit)
+
+    def business_rows(self, rows: list[dict]) -> list[dict]:
+        """Resolve the original execution's question revision without changing the stored transcript."""
+        if not isinstance(self.repo, MysqlMsgRepo):
+            return rows
+        users=[row["id"] for row in rows if row["role"]=="user" and row.get("exec_id")]
+        if not users:
+            return rows
+        bindings={}
+        with self.repo._conn() as conn, conn.cursor() as cur:
+            for start in range(0,len(users),500):
+                cur.execute("SELECT m.id,r.input_id,r.input_revision_id,r.effective_text FROM kb_conv_messages m "
+                            "JOIN kb_qa_input_executions e ON e.exec_id=m.exec_id AND e.user_msg_id=m.id "
+                            "JOIN kb_qa_input_revisions r ON r.input_revision_id=e.input_revision_id WHERE m.id IN %s",
+                            (tuple(users[start:start+500]),))
+                bindings.update((r["id"],r) for r in cur.fetchall())
+        result=[]
+        for row in rows:
+            bound=bindings.get(row["id"])
+            if bound:
+                row=dict(row,content=bound["effective_text"],input_revision_id=bound["input_revision_id"],
+                         input_id=bound["input_id"],text_source="revision")
+            result.append(row)
+        return result
 
     def clear(self, conv_id: str, actor_id: str | None) -> int:
         return self.repo.set_clear(conv_id, actor_id)

@@ -7,3 +7,4 @@ qdrant-client==1.13.3
 pydantic==2.11.3
 python-dotenv==1.1.0
 pytest==8.3.5
+pypinyin==0.55.0

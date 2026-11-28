@@ -1,0 +1,191 @@
+{
+  "date": "2026-11-28",
+  "environment": "本机隔离 Docker + Chrome，日常 API 同镜像、已发布 H5、独立 MySQL，回答为受控应答",
+  "image_id": "sha256:867142846d40012924d66c486eb28f2796ad4bc02aa9ce41912dbd5663f91fc4",
+  "lexicon_rev": 2,
+  "release_id": "0f2668a164474b33b7cc20c562e320d9",
+  "enabled_standard_terms": [
+    "充值",
+    "VIP体验券",
+    "美元",
+    "首充",
+    "首提",
+    "贵族",
+    "金币"
+  ],
+  "intended_unregistered_targets": [
+    "兑换",
+    "头像框",
+    "座驾",
+    "提现",
+    "签到",
+    "重置",
+    "靓号",
+    "麦位",
+    "黑名单"
+  ],
+  "first_submissions": 13,
+  "visible_cards": 2,
+  "no_cards": 11,
+  "cards_offering_intended_unregistered_target": 0,
+  "observations": [
+    {
+      "raw": "我今天签道了，为什么没领到奖励？",
+      "targets": [
+        "签到"
+      ],
+      "input_id": "in-1a21dcccac2-92dde9f0",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "我今天签道了，为什么没领到奖励？"
+    },
+    {
+      "raw": "商城买的头象框在哪里佩戴？",
+      "targets": [
+        "头像框"
+      ],
+      "input_id": "in-1a21dcccb78-84b7ec30",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "商城买的头象框在哪里佩戴？"
+    },
+    {
+      "raw": "为什么我买的坐驾进房时没有显示？",
+      "targets": [
+        "座驾"
+      ],
+      "input_id": "in-1a21dcccc30-e6e129d1",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "为什么我买的坐驾进房时没有显示？"
+    },
+    {
+      "raw": "我领到的亮号要在哪里启用？",
+      "targets": [
+        "靓号"
+      ],
+      "input_id": "in-1a21dcccce7-8047c949",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "我领到的亮号要在哪里启用？"
+    },
+    {
+      "raw": "房主怎么锁住第二个麦为？",
+      "targets": [
+        "麦位"
+      ],
+      "input_id": "in-1a21dcccd9d-58c51c95",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "房主怎么锁住第二个麦为？"
+    },
+    {
+      "raw": "积分提线申请一直没到账怎么办？",
+      "targets": [
+        "提现"
+      ],
+      "input_id": "in-1a21dccce55-67dc9b32",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "积分提线申请一直没到账怎么办？"
+    },
+    {
+      "raw": "怎么把好友从黑明单里移出来？",
+      "targets": [
+        "黑名单"
+      ],
+      "input_id": "in-1a21dcccf0d-b66080ab",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "怎么把好友从黑明单里移出来？"
+    },
+    {
+      "raw": "抽奖拿到的碎片在哪里兑焕礼物？",
+      "targets": [
+        "兑换"
+      ],
+      "input_id": "in-1a21dcccfc4-81cf0db2",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "抽奖拿到的碎片在哪里兑焕礼物？"
+    },
+    {
+      "raw": "每日任务进度几点冲置？",
+      "targets": [
+        "重置"
+      ],
+      "input_id": "in-1a21dccd07b-3eec10aa",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "每日任务进度几点冲置？"
+    },
+    {
+      "raw": "签道领取的坐驾在哪里装备？",
+      "targets": [
+        "签到",
+        "座驾"
+      ],
+      "input_id": "in-1a21dccd132-fb2257e7",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "签道领取的坐驾在哪里装备？"
+    },
+    {
+      "raw": "签道奖励怎么领，VIP8要冲直多少钱？",
+      "targets": [
+        "签到"
+      ],
+      "input_id": "in-1a21dccd1ea-cbb37944",
+      "state": "waiting",
+      "card": true,
+      "suggestions": [
+        [
+          "冲直",
+          [
+            "充值"
+          ]
+        ]
+      ],
+      "effective": null
+    },
+    {
+      "raw": "VIP每日任务要冲置多少钱才能从头开始？",
+      "targets": [
+        "重置"
+      ],
+      "input_id": "in-1a21dccd2b2-71ee6f85",
+      "state": "waiting",
+      "card": true,
+      "suggestions": [
+        [
+          "冲置",
+          [
+            "充值"
+          ]
+        ]
+      ],
+      "effective": null
+    },
+    {
+      "raw": "VIP体验卷怎么领，领取的坐驾怎么装备？",
+      "targets": [
+        "座驾"
+      ],
+      "input_id": "in-1a21dccd37a-3146c86f",
+      "state": "finalized",
+      "card": false,
+      "suggestions": [],
+      "effective": "VIP体验券怎么领，领取的坐驾怎么装备？"
+    }
+  ]
+}

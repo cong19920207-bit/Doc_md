@@ -15,7 +15,7 @@ note: "本文件是草稿，未经 step-doc-review 完整复审前不得当作�
 # 知识问答多轮对话编排 Phase1 + 工作台管理后台 · STEP 草稿
 
 > 本文已迁入 `history/`，**不默认读**。现行实施输入：[`../steps-verified.md`](../steps-verified.md)。  
-> **两份权威 PRD**：编排 [`../PRD-知识问答多轮对话编排-Phase1-v1.10.md`](../PRD-知识问答多轮对话编排-Phase1-v1.10.md)（下称 S01）；后台 [`../PRD-Hayyo知识问答工作台管理后台-v1.1-正式确认版.md`](../PRD-Hayyo知识问答工作台管理后台-v1.1-正式确认版.md)（下称 ADM）。  
+> **当时的两份权威 PRD**：编排 [`../PRD-知识问答多轮对话编排-Phase1-v1.10.md`](../PRD-知识问答多轮对话编排-Phase1-v1.10.md)（下称 S01）；后台见[与本稿来源 SHA 一致的 v1.1 历史快照](https://github.com/cong19920207-bit/Doc_md/blob/e2bbb1182a674cdec7fcc964549916b71e5f2720/site/docs/design/kb-qa-multdesign/PRD-Hayyo知识问答工作台管理后台-v1.1-正式确认版.md)（下称 ADM）。现行后台已合并到 task-check，原路径、SHA 和本文章节号保留为审查当时证据。\
 > **两条线**：编排线 STEP-Q01～Q21（S01）；后台线 STEP-A01～A19（ADM）。后台线依赖编排线产出的消息、执行、版本与状态事实。  
 > **实现状态**：未实施。本文不写代码、不迁移数据库、不发布配置。  
 > **不默认读**：同目录的 v1.9。

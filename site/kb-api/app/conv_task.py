@@ -59,6 +59,7 @@ def _ref(conv_id: str, round_id: str, m: dict) -> dict:
         "role": m["role"], "version_no": m.get("version_no"), "time": m.get("time") or "",
         "time_reliable": m.get("time_reliable", True), "range": m.get("range"),
         "completeness": m.get("completeness"),
+        **({k:m[k] for k in ("input_revision_id","text_source") if k in m}),
     }
 
 

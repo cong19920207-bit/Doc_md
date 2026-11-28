@@ -353,7 +353,7 @@ class LogStore:
         status: str = "",
         limit: int = 100,
     ) -> list[dict]:
-        sql = "SELECT * FROM qa_rounds WHERE 1=1"
+        sql = "SELECT * FROM qa_rounds WHERE NOT EXISTS(SELECT 1 FROM kb_conversations c WHERE c.id=qa_rounds.conv_id AND c.purged_at IS NOT NULL)"
         args: list[Any] = []
         if status:
             sql += " AND status=%s"
@@ -397,7 +397,7 @@ class LogStore:
         used_knowledge_rag: str = "",
     ) -> tuple[list[dict], bool]:
         """G-ADM-E01：服务端筛选 + 游标分页（created_at 倒序、round_id 倒序）。查询失败直接抛出，不当成空结果。"""
-        sql = "SELECT * FROM qa_rounds WHERE 1=1"
+        sql = "SELECT * FROM qa_rounds WHERE NOT EXISTS(SELECT 1 FROM kb_conversations c WHERE c.id=qa_rounds.conv_id AND c.purged_at IS NOT NULL)"
         args: list[Any] = []
         if status:
             sql += " AND status=%s"
@@ -457,7 +457,7 @@ class LogStore:
     ) -> tuple[list[dict], bool]:
         """STEP-A16：已发生的反馈事件（feedback 非空），服务端筛选 + 游标分页。查询失败直接抛出。"""
         col = "created_at" if time_col == "created_at" else "feedback_at"
-        sql = "SELECT * FROM qa_rounds WHERE feedback IS NOT NULL"
+        sql = "SELECT * FROM qa_rounds WHERE feedback IS NOT NULL AND NOT EXISTS(SELECT 1 FROM kb_conversations c WHERE c.id=qa_rounds.conv_id AND c.purged_at IS NOT NULL)"
         args: list[Any] = []
         if handled:
             exists = "SELECT 1 FROM kb_issues i WHERE i.source_type='feedback' AND i.source_id=qa_rounds.round_id"

@@ -1,0 +1,9 @@
+# STEP-CHK-06 最终有效输入增量
+
+状态：源码与受控验证完成，正式契约未整合。沿原_generate_handoff入口，移除表达正则和模式取最近回答。历史要求只取当前可执行task_id对应的已确认用途／已实际绑定ref；必要历史未齐或身份／范围不符时合同缺口，不借无关L1满足。普通表达仍为表达约束。verification_targets明确current_input或history_answer/history_clarification以及实际身份；兼容显示字段verification_target来自这些明确目标，不来自最近Assistant。
+
+effective-input-v1统一当前task_ids、任务／范围／表达／整体组、已绑定历史、核验目标和非执行说明。text只含当前可执行任务；原始用户问题另列original_question作来源事实，不作执行目标。原始数字只作为已有数字核对的事实来源，不作为新增任务。
+
+所有Rewrite、retrieve原句+Query拼接、generate、check、repair使用同一text和任务清单；仅用途相关的已绑定历史进入知识链路，不按Router初判附加无关回答。Knowledge/Feature算法、单次合并生成、原c_gen证据身份与一次修正／预算不变。07保存最小最终事实，当前临时payload不当已持久化结果。
+
+最终交接前重新回源验证历史边界／身份；原Query覆盖与最新有效范围不一致时不能继续使用该Query。进度及验收只维护steps-verified.md §7。

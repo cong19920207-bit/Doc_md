@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.business_flow_app import business_flow_app
 
 from app import main, memory_index, migrate
 from app.auth_store import ROLE_USER_ID, AuthStore, MemoryAuthRepo
@@ -97,7 +98,7 @@ def env(monkeypatch):
     monkeypatch.setattr(main, "pipeline", pipe)
     monkeypatch.setattr(main, "_startup_index", _noop_index)
     monkeypatch.setattr(main, "_fail_type", lambda *a, **k: None)
-    with TestClient(main.app) as client:
+    with TestClient(business_flow_app()) as client:
         assert client.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
         yield {"client": client, "convs": convs, "msgs": msgs, "logs": logs, "pipe": pipe}
 
@@ -198,7 +199,7 @@ def test_q06_idempotent_and_skips_conversations_with_messages(env, tmp_path):
     assert len(env["msgs"].admin_messages(cid)) == 2
     assert second["migrated"] == 0 and second["skipped_has_messages"] >= 1
     live = client.post("/api/kb/conversations", json={"title": "新"}).json()["id"]
-    client.post("/api/kb/ask", json={"conversation_id": live, "query": "新问题"})
+    client.post("/api/kb/test/accepted-flow", json={"conversation_id": live, "query": "新问题"})
     env["convs"].repo.update(live, {"payload": json.dumps({"messages": [
         {"role": "user", "text": "缓存里的旧问题"},
         {"role": "assistant", "text": "缓存答", "round_id": "r-x"},
@@ -267,11 +268,11 @@ def test_q06_runs_at_startup_and_feeds_l1(env, tmp_path):
         {"role": "assistant", "text": "对不上的旧回答", "round_id": "r-no"},
     ])
     _round(env, cid, "r-ok", "可靠的旧问题")
-    with TestClient(main.app) as client:
+    with TestClient(business_flow_app()) as client:
         assert client.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
         items = client.get(f"/api/kb/conversations/{cid}/messages").json()["items"]
         assert [m["source"] for m in items] == ["migrated", "migrated", "migrated_ltd", "migrated_ltd"]
-        client.post("/api/kb/ask", json={"conversation_id": cid, "query": "那退款呢"})
+        client.post("/api/kb/test/accepted-flow", json={"conversation_id": cid, "query": "那退款呢"})
     history = env["pipe"].histories[-1]
     texts = [h["text"] for h in history]
     assert "可靠的旧回答" in texts and "对不上的旧回答" not in texts
@@ -520,7 +521,7 @@ def test_q14_index_hook_failure_does_not_affect_saving(env, mem):
 
     env["msgs"].on_saved = boom
     cid = _conv(env)
-    res = env["client"].post("/api/kb/ask", json={"conversation_id": cid, "query": "VIP 规则"})
+    res = env["client"].post("/api/kb/test/accepted-flow", json={"conversation_id": cid, "query": "VIP 规则"})
     assert "event: done" in res.text
     assert [m["role"] for m in env["msgs"].admin_messages(cid)] == ["user", "assistant"]
 
@@ -980,9 +981,15 @@ class HistTaskPrep:
     async def prepare(self, original, l1_turns, route, requires_history, cfg, carry=None):
         gaps = [{"gap_id": "G1", "task_ids": ["T1"], "type": "history_object", "required": True,
                  "status": "open", "candidates": [], "clue": "此前说的代充方式"}] if self.check == "needs_history" else []
+        requirements = [{"requirement_id": "H1", "task_ids": ["T1"], "purpose": "reference", "required": True,
+                         "required_scope": "full", "gap_id": "G1", "source": {"kind": "current_input", "quote": original},
+                         "target": {"kind": "answer", "clue": "此前说的代充方式", "message_id": None,
+                                    "exec_id": None, "round_id": None, "version_no": None}}] if gaps else []
         return {"tasks": [{"task_id": "T1", "goal": "查此前说的代充方式的规则", "mode": "查询", "scope": "",
                            "constraints": [], "depends_on": [], "check": self.check,
-                           "gap_ids": ["G1"] if gaps else []}],
+                           "gap_ids": ["G1"] if gaps else [], "history_requirement_ids": ["H1"] if gaps else [],
+                           "target": {"kind": "none", "text": "", "history_requirement_id": None}}],
+                "history_requirements": requirements, "answer_groups": [],
                 "excluded": [], "information_gaps": gaps, "response_constraint": "", "extra_keys": []}
 
 
@@ -1013,7 +1020,7 @@ def _old_history(env, mem, cid, n=12):
 
 
 def _ask_events(client, cid, q):
-    text = client.post("/api/kb/ask", json={"conversation_id": cid, "query": q}).text
+    text = client.post("/api/kb/test/accepted-flow", json={"conversation_id": cid, "query": q}).text
     out = []
     for block in text.split("\n\n"):
         ev, data = "message", []
@@ -1047,7 +1054,7 @@ def test_q16_c13_history_beyond_l1_recovered(env, mem, flow, monkeypatch):
     first_round = rows[0]["round_id"]
     flow["script"].actions = [
         {"action": "search", "queries": [{"gap_id": "G1", "query": "代充方式"}]},
-        {"action": "handoff", "resolved": [{"gap_id": "G1", "round_ids": [first_round]}]},
+        {"action": "handoff", "resolved": [{"gap_id": "G1", "round_ids": [first_round], "message_ids": [rows[1]["id"]]}]},
     ]
     evs = _ask_events(env["client"], cid, "我之前说的那种代充方式有什么规则")
     done = [d for e, d in evs if e == "done"][-1]
@@ -1110,12 +1117,15 @@ def test_q16_at03_needs_context_recovers_in_same_exec(env, mem, flow, monkeypatc
     env["pipe"].rw_queue = [
         {"status": "needs_context", "standalone_query": "", "rewrite_query": "", "same_topic": False,
          "named_feature_ids": [], "response_constraint": "", "confidence": 0.4, "extra_keys": [],
-         "missing_context": [{"task_id": "T1", "type": "history_object", "clue": "此前的代充方式"}],
+         "missing_context": [{"task_id": "T1", "type": "history_object", "clue": "此前的代充方式",
+             "history_requirement": {"requirement_id": "H901", "task_ids": ["T1"], "purpose": "reference", "required": True,
+                 "required_scope": "full", "source": {"kind": "current_input", "quote": "那种方式的规则呢"},
+                 "target": {"kind": "answer", "clue": "此前的代充方式", "message_id": None, "exec_id": None, "round_id": None, "version_no": None}}}],
          "prompt_ver": "rewrite-v3"},
     ]
     flow["script"].actions = [
-        {"action": "search", "queries": [{"gap_id": "R1", "query": "代充方式"}]},
-        {"action": "handoff", "resolved": [{"gap_id": "R1", "round_ids": [rows[0]["round_id"]]}]},
+        {"action": "search", "queries": [{"gap_id": "G801", "query": "代充方式"}]},
+        {"action": "handoff", "resolved": [{"gap_id": "G801", "round_ids": [rows[0]["round_id"]], "message_ids": [rows[1]["id"]]}]},
     ]
     evs = _ask_events(env["client"], cid, "那种方式的规则呢")
     done = [d for e, d in evs if e == "done"][-1]
@@ -1324,9 +1334,19 @@ def test_q20_at33_recalled_then_replay_without_knowledge(env, mem, conv_flow, mo
 
 def test_q20_mixed_with_query_goes_knowledge(env, mem, conv_flow, monkeypatch):
     """夹杂查询/核验的 conversation_task 仍走知识链路（「哪个版本符合现行规则」属 Q18）。"""
-    monkeypatch.setattr(main, "task_preparer", ModeTaskPrep(("回看", "ready"), ("核验", "ready")))
     cid = _conv(env)
-    _say(env, mem, cid, [("退款怎么算", "按原路退回。", "complete")])
+    rows = _say(env, mem, cid, [("退款怎么算", "按原路退回。", "complete")])
+    class MixedPrep(ModeTaskPrep):
+        async def prepare(self, *args, **kwargs):
+            body = await super().prepare(*args, **kwargs)
+            body["history_requirements"] = [{"requirement_id": "H2", "task_ids": ["T2"], "purpose": "verification",
+                "required": True, "required_scope": "full", "source": {"kind": "current_input", "quote": args[0]},
+                "target": {"kind": "answer", "clue": "此前退款回答", "message_id": rows[1]["id"],
+                    "exec_id": rows[1]["exec_id"], "round_id": rows[1]["round_id"], "version_no": rows[1]["version_no"]}}]
+            body["tasks"][1].update(history_requirement_ids=["H2"],
+                target={"kind": "history_answer", "text": "", "history_requirement_id": "H2"})
+            return body
+    monkeypatch.setattr(main, "task_preparer", MixedPrep(("回看", "ready"), ("核验", "ready")))
     _ask_events(env["client"], cid, "我之前那个回答现在还对吗")
     assert "retrieve" in env["pipe"].calls
 

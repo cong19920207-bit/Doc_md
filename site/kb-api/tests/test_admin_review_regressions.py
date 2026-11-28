@@ -35,13 +35,19 @@ def test_publish_io_failure_keeps_live_draft_and_operation(tmp_path, monkeypatch
 def test_rollback_restores_entire_package_and_repeat_survives_restart(tmp_path):
     path = tmp_path / 'config.json'
     store = ConfigStore(path)
+    store.extra['prompts']={'router':'保留本地术语。\n'+settings.ROUTER_PROMPT}
+    store.packages[store.package_id]=store._package_body()
     original = store.accept_config()
+    original_prompt_view = store.snapshot()['published_prompts']
     store.save_draft({'history_recovery': False, 'prompts': {'router': settings.ROUTER_PROMPT + '\n新包'}})
     store.publish(store.draft_rev, 'first')
     result = store.rollback(original['_package_id'], 'back')
     restored = store.accept_config()
     assert restored['history_recovery'] is True
-    assert restored['prompts'] == original['prompts']
+    assert restored['prompts']['router'] == original['prompts']['router']
+    # Candidate publication freezes resolved defaults. Observable role text,
+    # including the original custom prefix, must be restored exactly.
+    assert store.snapshot()['published_prompts'] == original_prompt_view
     reboot = ConfigStore(path)
     assert reboot.rollback(original['_package_id'], 'back') == result
 
@@ -88,7 +94,7 @@ def test_rewriter_keeps_complete_preassembled_l1_instead_of_legacy_slice():
     class Models:
         async def rewrite(self, messages, temperature):
             rendered.extend(messages)
-            return json.dumps({'status': 'ready', 'standalone_query': '查规则', 'response_constraint': '',
+            return json.dumps({'schema_version': 'rewrite-v4', 'query_task_ids': ['T1'], 'status': 'ready', 'standalone_query': '查规则', 'response_constraint': '',
                                'missing_context': [], 'confidence': 1, 'named_feature_ids': [], 'same_topic': False})
     history = [{'role': role, 'text': f'第 {i} 轮 {role}'} for i in range(1, 4) for role in ('user', 'assistant')]
     asyncio.run(Pipeline(None, Models(), lambda: {}).rewrite('查规则', history, {'history_turns': 1}))

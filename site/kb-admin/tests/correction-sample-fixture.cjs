@@ -1,0 +1,24 @@
+const assert=require('node:assert/strict');
+module.exports=async function historic(ctx,user,box,filter){
+  const seeded=await ctx.request.post('/fixture/historical-vocabulary',{data:{}});
+  assert.equal(seeded.status(),200);
+  const h=await seeded.json();
+  const testConv=await (await user.request.post('/api/kb/conversations',{data:{title:'历史误报'}})).json();
+  const testCard=await (await user.request.post('/api/kb/inputs',{data:{conversation_id:testConv.id,query:'虫子皮肤多少钱',client_request_id:'historic'}})).json();
+  assert.equal(testCard.state,'waiting');
+  const choice=await user.request.post('/api/kb/conversations/'+testConv.id+'/inputs/'+testCard.input_id+'/decision',{data:{mode:'original',action_id:'literal'}});
+  assert.equal((await choice.json()).revision.effective_text,'虫子皮肤多少钱');
+  await filter(testCard.input_id);
+  await box.getByRole('button',{name:'从样本建立词库草稿'}).click();
+  const draft=box.locator('[data-draft]');await draft.locator('[name=rule_id]').fill('skin-literal');
+  await draft.locator('[name=scope]').fill('皮肤');await draft.locator('[name=positives]').fill('合成虫子皮肤是什么颜色');
+  await draft.locator('[name=negatives]').fill('VIP7需要虫子多少钱');
+  await draft.getByRole('checkbox').check();
+  await draft.getByRole('button',{name:'保存样本草稿'}).click();await draft.getByText('已保存草稿修订 3').waitFor();
+  const source=await (await ctx.request.get('/api/kb/admin/input-corrections/source/3')).json();assert.equal(source.input_id,testCard.input_id);
+  const prior=await (await ctx.request.get('/api/kb/config/correction')).json();
+  assert.equal(prior.release.release_id,h.fixture_release.after);
+  assert.ok(!JSON.stringify(prior).includes('虫子皮肤多少钱'));
+  console.log('M6 historic false positive',testCard.input_id,source.rule_id,prior.rev);
+  return {h,testConv,testCard,source};
+};

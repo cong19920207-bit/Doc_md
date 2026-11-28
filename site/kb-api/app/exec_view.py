@@ -279,6 +279,20 @@ def build(row: dict) -> dict:
         ("budget", "预算与异常", _budget_group(row)),
         ("delivery", "交付与保存", _delivery_group(row)),
     ]
+    linked=row.get('input_execution')
+    if linked:
+        facts=linked['facts']
+        retrieval=facts.get('retrieval') or {}
+        check=facts.get('evidence_check') or {}
+        delivery=facts.get('delivery') or {}
+        actual=(retrieval.get('query_text') if retrieval.get('state')=='sent' else
+                '未进入检索' if retrieval.get('state')=='not_reached' else '历史未采集')
+        groups.append(('bound_input','本次输入与回答版本',[
+            _item('输入修订',linked['input_revision_id']),_item('实际送入检索',actual),
+            _item('检查', ' → '.join(r['check_status'] for r in check.get('rounds',[])) or '未采集检查轮次'),
+            _item('实际修复次数', str(check.get('repair_count','历史未采集'))),
+            _item('回答版本',str(delivery.get('version_no') or '无已存版本')),
+            _item('当时采用','已采用' if delivery.get('adopted') else '未采用' if 'adopted' in delivery else '历史未采集')]))
     return {
         "legacy": _legacy(row),
         "statuses": [{"key": k, "label": label, "text": _show(row, k)} for k, label in _STATUS_KEYS],

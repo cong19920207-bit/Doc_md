@@ -1,0 +1,284 @@
+[
+  {
+    "id": "role_explicit",
+    "original": "承接你前一条回答，请继续核验：甲能拿对象A积分和对象B返利吗？乙能拿对象A积分和对象B返利吗？",
+    "l1_turns": [
+      {
+        "round_id": "example-role-round1",
+        "assistant_msg_id": "example-role-a1",
+        "exec_id": "example-role-exec1",
+        "version_no": 1,
+        "is_current": 1,
+        "user": "请说明甲与乙各自能否拿对象A积分和对象B返利。",
+        "assistant": "甲、乙的对象A积分与对象B返利分别需要查现行知识原文。"
+      }
+    ],
+    "carry": null,
+    "output": {
+      "schema_version": "task-prep-v2",
+      "tasks": [
+        {
+          "task_id": "T1",
+          "goal": "核验甲能否拿对象A积分和对象B返利",
+          "mode": "核验",
+          "scope": "甲：对象A积分、对象B返利",
+          "constraints": [],
+          "depends_on": [],
+          "check": "ready",
+          "gap_ids": [],
+          "history_requirement_ids": [
+            "H1"
+          ],
+          "target": {
+            "kind": "history_answer",
+            "text": "",
+            "history_requirement_id": "H1"
+          }
+        },
+        {
+          "task_id": "T2",
+          "goal": "核验乙能否拿对象A积分和对象B返利",
+          "mode": "核验",
+          "scope": "乙：对象A积分、对象B返利",
+          "constraints": [],
+          "depends_on": [],
+          "check": "ready",
+          "gap_ids": [],
+          "history_requirement_ids": [
+            "H1"
+          ],
+          "target": {
+            "kind": "history_answer",
+            "text": "",
+            "history_requirement_id": "H1"
+          }
+        }
+      ],
+      "excluded": [],
+      "information_gaps": [],
+      "response_constraint": "",
+      "answer_groups": [],
+      "history_requirements": [
+        {
+          "requirement_id": "H1",
+          "task_ids": [
+            "T1",
+            "T2"
+          ],
+          "purpose": "verification",
+          "required": true,
+          "required_scope": "full",
+          "source": {
+            "kind": "current_input",
+            "quote": "承接你前一条回答，请继续核验"
+          },
+          "target": {
+            "kind": "answer",
+            "clue": "唯一对应的上一轮回答",
+            "message_id": "example-role-a1",
+            "exec_id": "example-role-exec1",
+            "round_id": "example-role-round1",
+            "version_no": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "role_ellipsis",
+    "original": "承接你前一条回答，请继续核验：甲能拿对象A积分和对象B返利吗？乙呢？",
+    "l1_turns": [
+      {
+        "round_id": "example-role-round1",
+        "assistant_msg_id": "example-role-a1",
+        "exec_id": "example-role-exec1",
+        "version_no": 1,
+        "is_current": 1,
+        "user": "请说明甲与乙各自能否拿对象A积分和对象B返利。",
+        "assistant": "甲、乙的对象A积分与对象B返利分别需要查现行知识原文。"
+      }
+    ],
+    "carry": null,
+    "output": {
+      "schema_version": "task-prep-v2",
+      "tasks": [
+        {
+          "task_id": "T1",
+          "goal": "核验甲能否拿对象A积分和对象B返利",
+          "mode": "核验",
+          "scope": "甲：对象A积分、对象B返利",
+          "constraints": [],
+          "depends_on": [],
+          "check": "ready",
+          "gap_ids": [],
+          "history_requirement_ids": [
+            "H1"
+          ],
+          "target": {
+            "kind": "history_answer",
+            "text": "",
+            "history_requirement_id": "H1"
+          }
+        },
+        {
+          "task_id": "T2",
+          "goal": "核验乙能否拿对象A积分和对象B返利",
+          "mode": "核验",
+          "scope": "乙：对象A积分、对象B返利",
+          "constraints": [],
+          "depends_on": [],
+          "check": "ready",
+          "gap_ids": [],
+          "history_requirement_ids": [
+            "H1"
+          ],
+          "target": {
+            "kind": "history_answer",
+            "text": "",
+            "history_requirement_id": "H1"
+          }
+        }
+      ],
+      "excluded": [],
+      "information_gaps": [],
+      "response_constraint": "",
+      "answer_groups": [],
+      "history_requirements": [
+        {
+          "requirement_id": "H1",
+          "task_ids": [
+            "T1",
+            "T2"
+          ],
+          "purpose": "verification",
+          "required": true,
+          "required_scope": "full",
+          "source": {
+            "kind": "current_input",
+            "quote": "承接你前一条回答，请继续核验"
+          },
+          "target": {
+            "kind": "answer",
+            "clue": "唯一对应的上一轮回答",
+            "message_id": "example-role-a1",
+            "exec_id": "example-role-exec1",
+            "round_id": "example-role-round1",
+            "version_no": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "supplement_query",
+    "original": "补充一下，这笔是方式A，由甲给乙充金币。",
+    "l1_turns": [],
+    "carry": "上一轮结果：部分完成\n原任务原句：介绍对象A，并判断甲是否获得对象A积分。\n上一轮回复：对象A介绍已交付。判断积分前需要补充交易方式与付款人。\n承接消息身份：message_id=example-carry-a1，exec_id=example-carry-exec1，版本=1\n未完成项：\n- 判断甲是否获得对象A积分（缺交易方式与付款人）\n已交付项（不要重做）：介绍对象A",
+    "output": {
+      "schema_version": "task-prep-v2",
+      "tasks": [
+        {
+          "task_id": "T1",
+          "goal": "查询方式A中甲给乙充金币时，付款人甲是否获得对象A积分",
+          "mode": "查询",
+          "scope": "方式A；付款人甲；收货人乙；对象A积分",
+          "constraints": [],
+          "depends_on": [],
+          "check": "ready",
+          "gap_ids": [],
+          "history_requirement_ids": [
+            "H1"
+          ],
+          "target": {
+            "kind": "none",
+            "text": "",
+            "history_requirement_id": null
+          }
+        }
+      ],
+      "excluded": [],
+      "information_gaps": [],
+      "response_constraint": "",
+      "answer_groups": [],
+      "history_requirements": [
+        {
+          "requirement_id": "H1",
+          "task_ids": [
+            "T1"
+          ],
+          "purpose": "continuation",
+          "required": true,
+          "required_scope": "full",
+          "source": {
+            "kind": "carry",
+            "quote": "- 判断甲是否获得对象A积分（缺交易方式与付款人）"
+          },
+          "target": {
+            "kind": "answer",
+            "clue": "唯一对应的上一轮回答",
+            "message_id": "example-carry-a1",
+            "exec_id": "example-carry-exec1",
+            "round_id": "example-carry-round1",
+            "version_no": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "supplement_explicit_verification",
+    "original": "补充一下，这笔是方式A，由甲给乙充金币。请核验这笔给甲计入对象A积分的说法。",
+    "l1_turns": [],
+    "carry": "上一轮结果：部分完成\n原任务原句：介绍对象A，并判断甲是否获得对象A积分。\n上一轮回复：对象A介绍已交付。判断积分前需要补充交易方式与付款人。\n承接消息身份：message_id=example-carry-a1，exec_id=example-carry-exec1，版本=1\n未完成项：\n- 判断甲是否获得对象A积分（缺交易方式与付款人）\n已交付项（不要重做）：介绍对象A",
+    "output": {
+      "schema_version": "task-prep-v2",
+      "tasks": [
+        {
+          "task_id": "T1",
+          "goal": "核验方式A中甲给乙充金币给甲计入对象A积分的说法",
+          "mode": "核验",
+          "scope": "方式A；付款人甲；收货人乙；对象A积分",
+          "constraints": [],
+          "depends_on": [],
+          "check": "ready",
+          "gap_ids": [],
+          "history_requirement_ids": [
+            "H1"
+          ],
+          "target": {
+            "kind": "current_input",
+            "text": "请核验这笔给甲计入对象A积分的说法。",
+            "history_requirement_id": null
+          }
+        }
+      ],
+      "excluded": [],
+      "information_gaps": [],
+      "response_constraint": "",
+      "answer_groups": [],
+      "history_requirements": [
+        {
+          "requirement_id": "H1",
+          "task_ids": [
+            "T1"
+          ],
+          "purpose": "continuation",
+          "required": true,
+          "required_scope": "full",
+          "source": {
+            "kind": "carry",
+            "quote": "- 判断甲是否获得对象A积分（缺交易方式与付款人）"
+          },
+          "target": {
+            "kind": "answer",
+            "clue": "唯一对应的上一轮回答",
+            "message_id": "example-carry-a1",
+            "exec_id": "example-carry-exec1",
+            "round_id": "example-carry-round1",
+            "version_no": 1
+          }
+        }
+      ]
+    }
+  }
+]

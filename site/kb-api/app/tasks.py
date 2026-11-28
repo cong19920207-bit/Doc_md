@@ -105,6 +105,17 @@ def _target(value: Any, raw: str) -> dict:
     return {"kind": kind, "text": text, "history_requirement_id": hid}
 
 
+def _source_version(source,raw):
+    fields={}
+    if "text_source" in source:
+        if source.get("kind")!="current_input" or source["text_source"] not in ("raw","revision"):
+            raise _invalid("invalid_quote_version",raw)
+        fields["text_source"]=source["text_source"]
+    if "input_revision_id" in source:
+        fields["input_revision_id"]=_text(source["input_revision_id"],"invalid_quote_version",raw)
+    return fields
+
+
 def _history_requirements(value: Any, task_ids: set[str], raw: str) -> list[dict]:
     if not isinstance(value, list):
         raise _invalid("history_requirements", raw)
@@ -144,7 +155,7 @@ def _history_requirements(value: Any, task_ids: set[str], raw: str) -> list[dict
         if not normalized["clue"] and not any(normalized[k] for k in ("message_id", "exec_id", "round_id")):
             raise _invalid("history_target_empty", raw)
         result.append({"requirement_id": hid, "task_ids": linked, "purpose": row["purpose"],
-                       "required": row["required"], "required_scope": row["required_scope"], "source": {"kind": source["kind"], "quote": quote},
+                       "required": row["required"], "required_scope": row["required_scope"], "source": {"kind": source["kind"], "quote": quote, **_source_version(source,raw)},
                        "target": normalized})
     return result
 
@@ -183,7 +194,7 @@ def _answer_groups(value: Any, task_ids: set[str], raw: str) -> list[dict]:
         if not isinstance(source, dict) or source.get("kind") not in ("current_input", "carry"):
             raise _invalid("answer_group_source", raw)
         result.append({"group_id": gid, "task_ids": linked, "policy": "all_ready",
-                       "source": {"kind": source["kind"], "quote": _text(source.get("quote"), "answer_group_quote", raw)}})
+                       "source": {"kind": source["kind"], "quote": _text(source.get("quote"), "answer_group_quote", raw), **_source_version(source,raw)}})
     return result
 
 
@@ -645,6 +656,10 @@ class TaskPreparer:
         carry: str | None = None,
     ) -> dict:
         messages = build_prep_messages(original, l1_turns, route, requires_history, carry)
+        binding=cfg.get('_input_source')
+        if binding:
+            messages[-1]['content'] += ('\n当前问句来自生效修订 '+binding['input_revision_id']
+                                        +'。引用本次定稿时来源为 current_input，text_source 为 revision。')
         messages[0]['content'] = slot_text('task_prep', cfg)
         try:
             raw = await self.models.rewrite(messages, temperature=float(cfg.get("temperature") or 0))
@@ -658,6 +673,14 @@ class TaskPreparer:
         for requirement in prep["history_requirements"] + prep["answer_groups"]:
             source = requirement["source"]
             declared_from = original if source["kind"] == "current_input" else (carry or "")
+            if source["kind"]=="current_input" and binding:
+                version=source.get("text_source","revision")
+                if source.get("input_revision_id",binding["input_revision_id"])!=binding["input_revision_id"]:
+                    raise _invalid("invalid_quote_version",raw)
+                declared_from=binding["raw_text"] if version=="raw" else binding["effective_text"]
+                source.update(text_source=version,input_revision_id=binding["input_revision_id"],message_id=binding["user_msg_id"])
+            elif source.get("text_source") or source.get("input_revision_id"):
+                raise _invalid("invalid_quote_version",raw)
             if source["quote"] not in declared_from:
                 raise _invalid("history_source_unproven", raw)
         for task in prep["tasks"]:

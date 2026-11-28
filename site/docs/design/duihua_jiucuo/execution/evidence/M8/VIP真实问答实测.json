@@ -1,0 +1,467 @@
+{
+  "environment": "本机 H5/FastAPI、隔离 MySQL、Qdrant 本地引擎、DeepSeek 与阿里云百炼实际调用",
+  "corpus": [
+    "vip",
+    "recharge",
+    "merchant",
+    "coupon"
+  ],
+  "rounds": [
+    {
+      "input_id": "in-1a21c7f0585-25cd9a8f",
+      "conversation_id": "c-1a21c7f0517-f8a734ec",
+      "input_revision_id": "ir-1a21c7f0642-02c0debe",
+      "exec_id": "qi-1a21c7f065b-d88b5392",
+      "raw": "VIP等级8级需要虫子多少美金",
+      "effective": "VIP等级8级需要充值多少美金",
+      "route": "knowledge_query",
+      "routerInputs": [
+        "VIP等级8级需要充值多少美金"
+      ],
+      "effectiveRetrieval": {
+        "state": "sent",
+        "query_text": "查询VIP等级8级所需的充值金额（美元）\n范围：Hayyo VIP等级体系中8级对应的充值金额要求\n约束：金额单位为美元\n本轮表达约束：金额单位为美元\n查询 Hayyo VIP 等级体系中 VIP 等级 8 级所需的充值金额，金额以美元为单位",
+        "rewrite_query": "查询 Hayyo VIP 等级体系中 VIP 等级 8 级所需的充值金额，金额以美元为单位",
+        "effective_text": "查询VIP等级8级所需的充值金额（美元）\n范围：Hayyo VIP等级体系中8级对应的充值金额要求\n约束：金额单位为美元\n本轮表达约束：金额单位为美元",
+        "named_feature_ids": [
+          "vip",
+          "recharge"
+        ]
+      },
+      "knowledgeSources": [
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-wealth",
+          "heading": "财富值与周期"
+        },
+        {
+          "path": "prd/design/recharge/brief/current.md",
+          "section": "recharge.logic-first",
+          "heading": "首充"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.flow-main",
+          "heading": "总流程"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.scope",
+          "heading": "范围"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-pretty",
+          "heading": "靓号"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-perk",
+          "heading": "权益"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.admin-impact",
+          "heading": "后台影响"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.page-home",
+          "heading": "Me 入口与 VIP 主页"
+        }
+      ],
+      "answer": "**VIP 8 级所需充值金额（美元）：文档未写。**\n\n本轮生成集中，VIP 范围块明确写明不覆盖财富值档位数字：\n\n> 不覆盖后台 VIP 池字段表、财富值档位数字（原文未给出各等级财富表，不编造）。—— vip.scope\n\n因此无法给出 VIP 8 级的财富值门槛，也无法换算为美元金额。\n\n本轮有据的相关规则（不能替代档位数字）：\n\n- **计量与来源**：VIP 以财富值计量；商店充值、币商及后续第三方充值得到的金币，以及运营后台「对掉单的用户补单」加币计入；比例 **200 金币 = 1 财富值**；其它得金币方式不加财富值；后台扣币不减财富值；达到最高等级保级线后财富值停在保级线。—— vip.logic-wealth\n- **周期**：每轮 30 天，自首次充值（财富值有数字）起算；每天 GMT+3 12 点结算，实际周期略长于 30 天；升级、降级、保级成功都重置周期。—— vip.logic-wealth\n- **升级/保级/降级**：周期内够下一档则升级并开新周期；到期够保级线则财富重置为本级初始并保级；不够则降级到上一级初始。—— vip.flow-main\n- **VIP8 权益归属**：发送指定内容到全站（仅展示，运营操作）。—— vip.logic-perk\n\n仍缺的计算条件：各等级（含 8 级）的财富值门槛与保级线数字、金币与美元的兑换价格／充值档位，本轮生成集均未提供，故本笔所需美元金额无法计算。",
+      "status": "completed",
+      "error": null,
+      "correctionNotice": "按你的选择，将「虫子」改为「充值」。本次按「VIP等级8级需要充值多少美金」检索。",
+      "answerVersion": 1,
+      "check": "pass",
+      "callUsage": {
+        "check": 1,
+        "memory": 0,
+        "recall": 0,
+        "repair": 0,
+        "router": 1,
+        "clarify": 0,
+        "rewrite": 1,
+        "generate": 1,
+        "smalltalk": 0,
+        "task_prep": 1
+      },
+      "context": {
+        "cut_seq": 1,
+        "l1_reason": "empty",
+        "l1_tokens": 0,
+        "time_base": "2026-11-27 10:13:36.476000",
+        "l1_msg_ids": [],
+        "l1_round_ids": [],
+        "prev_exec_id": null,
+        "l1_incomplete": 0,
+        "l1_not_loaded": 0,
+        "input_revision_ids": []
+      },
+      "decision": [
+        {
+          "action": "selected",
+          "ordinal": 0,
+          "term_id": "recharge"
+        },
+        {
+          "action": "protected",
+          "ordinal": 1,
+          "term_id": null
+        }
+      ],
+      "promptUsed": [
+        {
+          "includedVip8": true,
+          "includedVip9": true,
+          "containsRecharge": true,
+          "containsCurrency": true
+        }
+      ],
+      "visibleAnswer": "VIP 8 级所需充值金额（美元）：文档未写。\n\n本轮生成集中，VIP 范围块明确写明不覆盖财富值档位数字：\n\n不覆盖后台 VIP 池字段表、财富值档位数字（原文未给出各等级财富表，不编造）。—— vip.scope\n\n因此无法给出 VIP 8 级的财富值门槛，也无法换算为美元金额。\n\n本轮有据的相关规则（不能替代档位数字）：\n\n计量与来源：VIP 以财富值计量；商店充值、币商及后续第三方充值得到的金币，以及运营后台「对掉单的用户补单」加币计入；比例 200 金币 = 1 财富值；其它得金币方式不加财富值；后台扣币不减财富值；达到最高等级保级线后财富值停在保级线。—— vip.logic-wealth\n周期：每轮 30 天，自首次充值（财富值有数字）起算；每天 GMT+3 12 点结算，实际周期略长于 30 天；升级、降级、保级成功都重置周期。—— vip.logic-wealth\n升级/保级/降级：周期内够下一档则升级并开新周期；到期够保级线则财富重置为本级初始并保级；不够则降级到上一级初始。—— vip.flow-main\nVIP8 权益归属：发送指定内容到全站（仅展示，运营操作）。—— vip.logic-perk\n\n仍缺的计算条件：各等级（含 8 级）的财富值门槛与保级线数字、金币与美元的兑换价格／充值档位，本轮生成集均未提供，故本笔所需美元金额无法计算。"
+    },
+    {
+      "input_id": "in-1a21c7f252b-2e2bb5f9",
+      "conversation_id": "c-1a21c7f0517-f8a734ec",
+      "input_revision_id": "ir-1a21c7f2544-4d4b0785",
+      "exec_id": "qi-1a21c7f256d-1facebb3",
+      "raw": "那9级呢？",
+      "effective": "那9级呢？",
+      "route": "knowledge_query",
+      "routerInputs": [
+        "那9级呢？"
+      ],
+      "effectiveRetrieval": {
+        "state": "sent",
+        "query_text": "查询 VIP 9 级所需充值金额（美元），即 VIP 9 级的财富值门槛及对应美元金额\n范围：VIP 9 级升级所需财富值门槛与充值美元金额\n约束：承接上一轮 VIP 8 级充值金额问题，本轮对象为 VIP 9 级；若知识库未给出 9 级财富值档位数字或金币与美元兑换价格，需说明无法计算，不编造\n本轮表达约束：承接上一轮 VIP 8 级充值金额问题，本轮对象为 VIP 9 级；若知识库未给出 9 级财富值档位数字或金币与美元兑换价格，需说明无法计算，不编造\n查询 VIP 9 级升级所需的财富值门槛，以及对应的充值美元金额（即 VIP 9 级需要充值多少美金）；若知识库未给出 9 级财富值档位数字或金币与美元的兑换价格，需说明无法计算，不编造",
+        "rewrite_query": "查询 VIP 9 级升级所需的财富值门槛，以及对应的充值美元金额（即 VIP 9 级需要充值多少美金）；若知识库未给出 9 级财富值档位数字或金币与美元的兑换价格，需说明无法计算，不编造",
+        "effective_text": "查询 VIP 9 级所需充值金额（美元），即 VIP 9 级的财富值门槛及对应美元金额\n范围：VIP 9 级升级所需财富值门槛与充值美元金额\n约束：承接上一轮 VIP 8 级充值金额问题，本轮对象为 VIP 9 级；若知识库未给出 9 级财富值档位数字或金币与美元兑换价格，需说明无法计算，不编造\n本轮表达约束：承接上一轮 VIP 8 级充值金额问题，本轮对象为 VIP 9 级；若知识库未给出 9 级财富值档位数字或金币与美元兑换价格，需说明无法计算，不编造",
+        "named_feature_ids": [
+          "vip",
+          "recharge"
+        ]
+      },
+      "knowledgeSources": [
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.scope",
+          "heading": "范围"
+        },
+        {
+          "path": "prd/design/recharge/brief/current.md",
+          "section": "recharge.logic-wallet",
+          "heading": "钱包与档位"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.flow-main",
+          "heading": "总流程"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-wealth",
+          "heading": "财富值与周期"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-cycle",
+          "heading": "升级、保级、降级、退款"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.page-home",
+          "heading": "Me 入口与 VIP 主页"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-pretty",
+          "heading": "靓号"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-perk",
+          "heading": "权益"
+        }
+      ],
+      "answer": "**VIP 9 级财富值门槛：文档未写。对应充值美元金额：无法计算。**\n\n本轮 VIP 范围块明确写明不覆盖财富值档位数字：\n\n> 不覆盖后台 VIP 池字段表、财富值档位数字（原文未给出各等级财富表，不编造）。—— vip.scope\n\n因此无法给出 VIP 9 级的财富值门槛，也无法换算为美元金额。\n\n本轮有据的相关规则（不能替代档位数字）：\n\n- **计量与来源**：VIP 以财富值计量；来源为商店充值、币商以及后续第三方充值得到的金币，以及运营后台加币且操作类型为「对掉单的用户补单」；比例 **200 金币 = 1 财富值**；其它得金币方式不加财富值（含非上述类型的后台加币、系统返币）；后台扣币不减财富值；达到最高等级保级线后财富值停在保级线，不再提升。—— vip.logic-wealth\n- **周期**：每轮 30 天，自首次充值（财富值有数字）起算；每天 GMT+3 12 点结算，实际周期略长于 30 天；升级、降级、保级成功都重置周期。—— vip.logic-wealth\n- **升级/保级/降级**：周期内够下一档则升级并开新周期；到期够保级线则财富重置为本级初始并保级；不够则降级到上一级初始。—— vip.flow-main\n- **VIP9 权益归属**：榜单匿名（≥VIP9 可开关，从 VIP9 降级自动关）。—— vip.logic-perk\n\n仍缺的计算条件：\n\n- 各等级（含 9 级）的财富值门槛与保级线数字——vip.scope 明确原文未给出各等级财富表；\n- 金币与美元的兑换价格／充值档位——recharge.logic-wallet 写明档位表 `needs-input`，不编造；价格单位按苹果／谷歌返回的本地货币展示（如 SAR 3.99），未给出与金币的换算价。\n\n故本笔所需美元金额无法计算。",
+      "status": "completed",
+      "error": null,
+      "correctionNotice": null,
+      "answerVersion": 1,
+      "check": "pass",
+      "callUsage": {
+        "check": 1,
+        "memory": 0,
+        "recall": 0,
+        "repair": 0,
+        "router": 1,
+        "clarify": 0,
+        "rewrite": 1,
+        "generate": 1,
+        "smalltalk": 0,
+        "task_prep": 1
+      },
+      "context": {
+        "cut_seq": 3,
+        "l1_reason": null,
+        "l1_tokens": 490,
+        "time_base": "2026-11-27 10:13:44.430000",
+        "l1_msg_ids": [
+          [
+            "m-1a21c7f065b-3d89a3b8",
+            "m-1a21c7f23ac-aa597cf9"
+          ]
+        ],
+        "l1_round_ids": [
+          "lr-1a21c7f065b-d89a507e"
+        ],
+        "prev_exec_id": "qi-1a21c7f065b-d88b5392",
+        "l1_incomplete": 0,
+        "l1_not_loaded": 0,
+        "input_revision_ids": [
+          "ir-1a21c7f0642-02c0debe"
+        ]
+      },
+      "decision": [],
+      "promptUsed": [
+        {
+          "includedVip8": true,
+          "includedVip9": true,
+          "containsRecharge": true,
+          "containsCurrency": true
+        }
+      ],
+      "visibleAnswer": "VIP 9 级财富值门槛：文档未写。对应充值美元金额：无法计算。\n\n本轮 VIP 范围块明确写明不覆盖财富值档位数字：\n\n不覆盖后台 VIP 池字段表、财富值档位数字（原文未给出各等级财富表，不编造）。—— vip.scope\n\n因此无法给出 VIP 9 级的财富值门槛，也无法换算为美元金额。\n\n本轮有据的相关规则（不能替代档位数字）：\n\n计量与来源：VIP 以财富值计量；来源为商店充值、币商以及后续第三方充值得到的金币，以及运营后台加币且操作类型为「对掉单的用户补单」；比例 200 金币 = 1 财富值；其它得金币方式不加财富值（含非上述类型的后台加币、系统返币）；后台扣币不减财富值；达到最高等级保级线后财富值停在保级线，不再提升。—— vip.logic-wealth\n周期：每轮 30 天，自首次充值（财富值有数字）起算；每天 GMT+3 12 点结算，实际周期略长于 30 天；升级、降级、保级成功都重置周期。—— vip.logic-wealth\n升级/保级/降级：周期内够下一档则升级并开新周期；到期够保级线则财富重置为本级初始并保级；不够则降级到上一级初始。—— vip.flow-main\nVIP9 权益归属：榜单匿名（≥VIP9 可开关，从 VIP9 降级自动关）。—— vip.logic-perk\n\n仍缺的计算条件：\n\n各等级（含 9 级）的财富值门槛与保级线数字——vip.scope 明确原文未给出各等级财富表；\n金币与美元的兑换价格／充值档位——recharge.logic-wallet 写明档位表 needs-input，不编造；价格单位按苹果／谷歌返回的本地货币展示（如 SAR 3.99），未给出与金币的换算价。\n\n故本笔所需美元金额无法计算。"
+    },
+    {
+      "input_id": "in-1a21c68f8f0-42f9d39b",
+      "conversation_id": "c-1a21c68f8b6-b296b9c1",
+      "input_revision_id": "ir-1a21c68f8fc-3d5bd145",
+      "exec_id": "qi-1a21c68f909-daeb3250",
+      "raw": "VIP体验卷怎么领",
+      "effective": "VIP体验券怎么领",
+      "route": "knowledge_query",
+      "routerInputs": [
+        "VIP体验券怎么领"
+      ],
+      "effectiveRetrieval": {
+        "state": "sent",
+        "query_text": "查询VIP体验券的领取方式\n范围：VIP体验券领取方式\n查询VIP体验券的领取方式",
+        "rewrite_query": "查询VIP体验券的领取方式",
+        "effective_text": "查询VIP体验券的领取方式\n范围：VIP体验券领取方式",
+        "named_feature_ids": [
+          "coupon",
+          "vip"
+        ]
+      },
+      "knowledgeSources": [
+        {
+          "path": "prd/design/coupon/brief/current.md",
+          "section": "coupon.flow-main",
+          "heading": "总流程"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-pretty",
+          "heading": "靓号"
+        },
+        {
+          "path": "prd/design/coupon/brief/current.md",
+          "section": "coupon.page-trial-list",
+          "heading": "VIP 体验券列表"
+        },
+        {
+          "path": "prd/design/coupon/brief/current.md",
+          "section": "coupon.page-vip",
+          "heading": "VIP 页状态"
+        },
+        {
+          "path": "prd/design/coupon/brief/current.md",
+          "section": "coupon.logic-msg",
+          "heading": "系统消息"
+        },
+        {
+          "path": "prd/design/coupon/brief/current.md",
+          "section": "coupon.logic-vip-trial",
+          "heading": "VIP 体验券使用"
+        },
+        {
+          "path": "prd/design/coupon/brief/current.md",
+          "section": "coupon.logic-popup",
+          "heading": "发放与弹窗"
+        },
+        {
+          "path": "prd/design/coupon/brief/current.md",
+          "section": "coupon.page-history",
+          "heading": "背包历史记录"
+        }
+      ],
+      "answer": "**VIP体验券的领取方式**：按本轮证据，VIP 体验券由**后台发放**，用户获得后进入背包「体验券」tab 使用，不是用户主动领取或购买。\n\n- 发放与获得：`coupon.flow-main`（总流程）写明「后台发放后用户已获得」；`coupon.logic-vip-trial`（VIP 体验券使用）写明「发放不再按用户当前 VIP 拦截；只要发放即可获得」，且「发放后即可用，无开始时间窗」。\n- 获得后的通知：`coupon.flow-main` 写明同时发系统消息，在线则在允许的一级页弹出、离线则下次登录弹；`coupon.logic-msg`（系统消息）写明新获得时发「恭喜，您获得了“VIP体验券”！点击查看」，点消息进 Me 背包对应 tab。\n- 使用入口：`coupon.flow-main` 写明「VIP 体验券在背包使用，成功后跳 VIP 页」；`coupon.page-trial-list`（VIP 体验券列表）写明背包新增「体验券」tab，可用券按钮为「使用」，点使用二次确认后跳 VIP 页并定位该等级。\n- 另有入口提示：`coupon.page-vip`（VIP 页状态）写明有可使用体验卡时，VIP 页右上角提示入口，点进背包体验券 tab。\n\n**本笔资格无法确认**：本轮证据只说明权益归属为「后台发放即获得」，未提供你当前是否已被发放、是否满足使用条件（如需体验等级高于自身 VIP、无正在进行的体验）的事实，因此不能确认你当前已持有或可使用。",
+      "status": "completed",
+      "error": null,
+      "correctionNotice": "已自动修正，将「VIP体验卷」改为「VIP体验券」。本次按「VIP体验券怎么领」检索。",
+      "answerVersion": 1,
+      "check": "pass",
+      "callUsage": {
+        "check": 1,
+        "memory": 0,
+        "recall": 0,
+        "repair": 0,
+        "router": 1,
+        "clarify": 0,
+        "rewrite": 1,
+        "generate": 1,
+        "smalltalk": 0,
+        "task_prep": 1
+      },
+      "context": {
+        "cut_seq": 1,
+        "l1_reason": "empty",
+        "l1_tokens": 0,
+        "time_base": "2026-11-27 09:49:31.273000",
+        "l1_msg_ids": [],
+        "l1_round_ids": [],
+        "prev_exec_id": null,
+        "l1_incomplete": 0,
+        "l1_not_loaded": 0,
+        "input_revision_ids": []
+      },
+      "decision": [
+        {
+          "action": "auto",
+          "ordinal": 0,
+          "term_id": "vip-coupon"
+        }
+      ],
+      "promptUsed": [
+        {
+          "includedVip8": false,
+          "includedVip9": false,
+          "containsRecharge": true,
+          "containsCurrency": false
+        }
+      ],
+      "visibleAnswer": "VIP体验券的领取方式：按本轮证据，VIP 体验券由后台发放，用户获得后进入背包「体验券」tab 使用，不是用户主动领取或购买。\n\n发放与获得：coupon.flow-main（总流程）写明「后台发放后用户已获得」；coupon.logic-vip-trial（VIP 体验券使用）写明「发放不再按用户当前 VIP 拦截；只要发放即可获得」，且「发放后即可用，无开始时间窗」。\n获得后的通知：coupon.flow-main 写明同时发系统消息，在线则在允许的一级页弹出、离线则下次登录弹；coupon.logic-msg（系统消息）写明新获得时发「恭喜，您获得了“VIP体验券”！点击查看」，点消息进 Me 背包对应 tab。\n使用入口：coupon.flow-main 写明「VIP 体验券在背包使用，成功后跳 VIP 页」；coupon.page-trial-list（VIP 体验券列表）写明背包新增「体验券」tab，可用券按钮为「使用」，点使用二次确认后跳 VIP 页并定位该等级。\n另有入口提示：coupon.page-vip（VIP 页状态）写明有可使用体验卡时，VIP 页右上角提示入口，点进背包体验券 tab。\n\n本笔资格无法确认：本轮证据只说明权益归属为「后台发放即获得」，未提供你当前是否已被发放、是否满足使用条件（如需体验等级高于自身 VIP、无正在进行的体验）的事实，因此不能确认你当前已持有或可使用。"
+    },
+    {
+      "input_id": "in-1a21c7f4cef-43e72480",
+      "conversation_id": "c-1a21c7f4c80-8a40af58",
+      "input_revision_id": "ir-1a21c7f4d08-890dc577",
+      "exec_id": "qi-1a21c7f4d2a-b1afc778",
+      "raw": "VIP8需要充值多少美金",
+      "effective": "VIP8需要充值多少美金",
+      "route": "knowledge_query",
+      "routerInputs": [
+        "VIP8需要充值多少美金"
+      ],
+      "effectiveRetrieval": {
+        "state": "sent",
+        "query_text": "查询 VIP8 等级所需的充值金额（美元）\n范围：VIP8 等级对应的充值金额要求，币种为美元\n约束：回答需给出美元金额\n本轮表达约束：回答需给出美元金额\n查询 VIP8 等级所需的充值金额是多少美元",
+        "rewrite_query": "查询 VIP8 等级所需的充值金额是多少美元",
+        "effective_text": "查询 VIP8 等级所需的充值金额（美元）\n范围：VIP8 等级对应的充值金额要求，币种为美元\n约束：回答需给出美元金额\n本轮表达约束：回答需给出美元金额",
+        "named_feature_ids": [
+          "vip",
+          "recharge"
+        ]
+      },
+      "knowledgeSources": [
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.flow-main",
+          "heading": "总流程"
+        },
+        {
+          "path": "prd/design/recharge/brief/current.md",
+          "section": "recharge.logic-first",
+          "heading": "首充"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-wealth",
+          "heading": "财富值与周期"
+        },
+        {
+          "path": "prd/design/recharge/brief/current.md",
+          "section": "recharge.flow-main",
+          "heading": "总流程"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-pretty",
+          "heading": "靓号"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-cycle",
+          "heading": "升级、保级、降级、退款"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.logic-perk",
+          "heading": "权益"
+        },
+        {
+          "path": "prd/design/vip/brief/current.md",
+          "section": "vip.admin-impact",
+          "heading": "后台影响"
+        }
+      ],
+      "answer": "**VIP8 等级所需充值金额（美元）：本轮文档未写。**\n\n本轮生成集中没有 VIP 各等级财富值门槛的具体数字，也没有金币充值档位对应的美元价格表，因此无法换算出 VIP8 所需的美元充值金额。\n\n本轮有据的相关规则（均为条件性口径，不含具体金额）：\n\n- **财富值计量与来源**（vip.logic-wealth）：VIP 以财富值计量，来源为商店充值、币商及后续第三方充值得到的金币，以及运营后台「对掉单的用户补单」加币；比例 **200 金币 = 1 财富值**。其它得金币方式不加财富值；后台扣币不减财富值；达到最高等级保级线后财富值停在保级线。\n- **升级条件**（vip.logic-cycle）：本周期内达到下一等级所需财富值即升级，财富值数字保持。但「下一等级所需财富值」的具体数值本轮未给出。\n- **周期**（vip.logic-wealth / vip.flow-main）：每轮 30 天，自首次有财富值起算，每天 GMT+3 12 点结算。\n- **退款口径**（vip.logic-cycle）：按 **200 退款金币 = 3 财富值** 扣除（与充值侧 200 金币 = 1 财富值不是同一比例，分属退款与充值两个口径）。\n- **充值侧对照**（recharge.logic-first / recharge.flow-main）：首次单次充值达 **0.99 美元** 可获首充礼包，窗口为注册起 72 小时；代理充值、付款人链接支付不算首充。这是首充礼包门槛，不是 VIP 等级门槛，不能用于推算 VIP8。\n\n仍缺的计算条件：VIP8 的财富值门槛数值、各充值档位的金币数与美元价格。二者本轮均无证据，故美元金额无法给出。",
+      "status": "completed",
+      "error": null,
+      "correctionNotice": null,
+      "answerVersion": 1,
+      "check": "pass",
+      "callUsage": {
+        "check": 1,
+        "memory": 0,
+        "recall": 0,
+        "repair": 0,
+        "router": 1,
+        "clarify": 0,
+        "rewrite": 1,
+        "generate": 1,
+        "smalltalk": 0,
+        "task_prep": 1
+      },
+      "context": {
+        "cut_seq": 1,
+        "l1_reason": "empty",
+        "l1_tokens": 0,
+        "time_base": "2026-11-27 10:13:54.602000",
+        "l1_msg_ids": [],
+        "l1_round_ids": [],
+        "prev_exec_id": null,
+        "l1_incomplete": 0,
+        "l1_not_loaded": 0,
+        "input_revision_ids": []
+      },
+      "decision": [
+        {
+          "action": "protected",
+          "ordinal": 0,
+          "term_id": null
+        }
+      ],
+      "promptUsed": [
+        {
+          "includedVip8": true,
+          "includedVip9": true,
+          "containsRecharge": true,
+          "containsCurrency": true
+        }
+      ],
+      "visibleAnswer": "VIP8 等级所需充值金额（美元）：本轮文档未写。\n\n本轮生成集中没有 VIP 各等级财富值门槛的具体数字，也没有金币充值档位对应的美元价格表，因此无法换算出 VIP8 所需的美元充值金额。\n\n本轮有据的相关规则（均为条件性口径，不含具体金额）：\n\n财富值计量与来源（vip.logic-wealth）：VIP 以财富值计量，来源为商店充值、币商及后续第三方充值得到的金币，以及运营后台「对掉单的用户补单」加币；比例 200 金币 = 1 财富值。其它得金币方式不加财富值；后台扣币不减财富值；达到最高等级保级线后财富值停在保级线。\n升级条件（vip.logic-cycle）：本周期内达到下一等级所需财富值即升级，财富值数字保持。但「下一等级所需财富值」的具体数值本轮未给出。\n周期（vip.logic-wealth / vip.flow-main）：每轮 30 天，自首次有财富值起算，每天 GMT+3 12 点结算。\n退款口径（vip.logic-cycle）：按 200 退款金币 = 3 财富值 扣除（与充值侧 200 金币 = 1 财富值不是同一比例，分属退款与充值两个口径）。\n充值侧对照（recharge.logic-first / recharge.flow-main）：首次单次充值达 0.99 美元 可获首充礼包，窗口为注册起 72 小时；代理充值、付款人链接支付不算首充。这是首充礼包门槛，不是 VIP 等级门槛，不能用于推算 VIP8。\n\n仍缺的计算条件：VIP8 的财富值门槛数值、各充值档位的金币数与美元价格。二者本轮均无证据，故美元金额无法给出。"
+    }
+  ],
+  "chunks": 40,
+  "preview": {
+    "raw": "VIP等级8级需要虫子多少美金",
+    "preview": "VIP等级8级需要充值多少美金",
+    "messages": 0,
+    "executions": 0,
+    "modelCalls": 0
+  }
+}

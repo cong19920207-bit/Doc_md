@@ -7,7 +7,7 @@ status: "history"
 # 多轮对话编排与管理后台 · history
 
 > **不默认读。** 不是实施依据。  
-> 现行需求：[`../PRD-知识问答多轮对话编排-Phase1-v1.10.md`](../PRD-知识问答多轮对话编排-Phase1-v1.10.md)、[`../PRD-Hayyo知识问答工作台管理后台-v1.1-正式确认版.md`](../PRD-Hayyo知识问答工作台管理后台-v1.1-正式确认版.md)。  
+> 现行需求：[`../PRD-知识问答多轮对话编排-Phase1-v1.10.md`](../PRD-知识问答多轮对话编排-Phase1-v1.10.md)、[知识问答任务与依赖检查、实际用量追踪与管理后台](../../kb-qa-task-check/PRD-知识问答任务与依赖检查-v1.md#adm-s0)（后台完整基线见 §14）。\
 > 按 STEP 实施：[`../steps-verified.md`](../steps-verified.md)。  
 > 专题入口：[`../INDEX.md`](../INDEX.md)。
 

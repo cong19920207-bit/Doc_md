@@ -127,7 +127,7 @@ def build_rows(conv: dict, messages: list[dict], logs: Any, next_seq) -> tuple[l
     return rows, report
 
 
-def migrate_legacy(convs: Any, msgs: Any, logs: Any, report_dir: Path | None = None) -> dict:
+def migrate_legacy(convs: Any, msgs: Any, logs: Any, report_dir: Path | None = None, *, filter_messages=None) -> dict:
     """服务启动时执行；消息表里已有任何记录的会话一律跳过，可重复执行、不重复写入。
     单个会话失败只记报告，不影响其他会话，也不阻断启动。"""
     summary = {"at": datetime.utcnow().isoformat(timespec="seconds"), "scanned": 0, "migrated": 0,
@@ -153,6 +153,8 @@ def migrate_legacy(convs: Any, msgs: Any, logs: Any, report_dir: Path | None = N
             if not messages:
                 summary["skipped_empty"] += 1
                 continue
+            if filter_messages:
+                messages = filter_messages(conv_id,messages)
             rows, report = build_rows(conv, messages, logs, msgs.next_seq)
             if not rows:
                 summary["skipped_empty"] += 1

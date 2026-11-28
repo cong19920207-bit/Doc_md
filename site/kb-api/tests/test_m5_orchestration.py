@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.business_flow_app import business_flow_app
 
 from app import main, msg_store, settings
 from app.auth_store import ROLE_USER_ID, AuthStore, MemoryAuthRepo
@@ -143,6 +144,8 @@ class FakeModels:
         self.seen.append(messages)
         fallback = self.default if self.default is not None else _router_json("knowledge_query", False)
         reply = self.replies.pop(0) if self.replies else fallback
+        if callable(reply):
+            reply = reply(messages)
         if isinstance(reply, Exception):
             raise reply
         return reply
@@ -156,7 +159,8 @@ def _router_json(route, requires_history, confidence=0.9, reason="分类理由",
 
 def _task(tid, goal, check="ready", mode="查询", **extra):
     t = {"task_id": tid, "goal": goal, "mode": mode, "scope": "", "constraints": [],
-         "depends_on": [], "check": check, "gap_ids": []}
+         "depends_on": [], "check": check, "gap_ids": [], "history_requirement_ids": [],
+         "target": {"kind": "none", "text": "", "history_requirement_id": None}}
     t.update(extra)
     return t
 
@@ -167,7 +171,8 @@ def _gap(gid, task_ids, type_="user_condition", clue="", candidates=None, status
 
 
 def _prep_json(tasks, excluded=None, gaps=None, rc="", **extra):
-    obj = {"tasks": tasks, "excluded": excluded or [], "information_gaps": gaps or [], "response_constraint": rc}
+    obj = {"schema_version": "task-prep-v2", "tasks": tasks, "excluded": excluded or [],
+           "information_gaps": gaps or [], "response_constraint": rc, "history_requirements": [], "answer_groups": []}
     obj.update(extra)
     return json.dumps(obj, ensure_ascii=False)
 
@@ -187,7 +192,8 @@ def env(monkeypatch):
     logs = FakeLogs()
     pipe = FakePipeline()
     fake_models = FakeModels()
-    prep_models = FakeModels(default=_prep_json([_task("T1", "按原句查询规则")]))
+    prep_models = FakeModels(default=lambda messages: _prep_json([_task("T1",
+        messages[-1]["content"].split("\n\n当前原句：", 1)[1].removesuffix("\n\n只输出 JSON。"))]))
     monkeypatch.setattr(main, "task_preparer", TaskPreparer(prep_models))
     check_models = FakeModels(default=json.dumps({"check_status": "pass", "issues": [], "conflict": False}))
     monkeypatch.setattr(main, "evidence_checker", EvidenceChecker(check_models))
@@ -200,7 +206,7 @@ def env(monkeypatch):
     monkeypatch.setattr(main, "models", fake_models)
     monkeypatch.setattr(main, "_startup_index", _noop_index)
     monkeypatch.setattr(main, "_fail_type", lambda *a, **k: None)
-    with TestClient(main.app) as client:
+    with TestClient(business_flow_app()) as client:
         assert client.post("/api/kb/auth/login", json={"username": "alice", "password": "pw"}).status_code == 200
         yield {
             "client": client, "convs": convs, "msgs": msgs, "logs": logs,
@@ -236,14 +242,14 @@ def _ask(client, conv_id, query, crid=None, **extra):
     if crid:
         body["client_request_id"] = crid
     body.update(extra)
-    return _events(client.post("/api/kb/ask", json=body).text)
+    return _events(client.post("/api/kb/test/accepted-flow", json=body).text)
 
 
 def _refresh(client, conv_id, logical_round_id, crid=None):
     body = {"conversation_id": conv_id, "op_type": "refresh", "logical_round_id": logical_round_id, "query": "忽略"}
     if crid:
         body["client_request_id"] = crid
-    return _events(client.post("/api/kb/ask", json=body).text)
+    return _events(client.post("/api/kb/test/accepted-flow", json=body).text)
 
 
 def _exec_id(events) -> str:
@@ -952,8 +958,15 @@ def test_q13_prompt_storage_and_frontend():
 
 # ---------------- STEP-Q17 ----------------
 
+def _rewrite_history_requirement(tid, quote, clue):
+    return {"requirement_id": "H901", "task_ids": [tid], "purpose": "reference", "required": True,
+            "required_scope": "full", "source": {"kind": "current_input", "quote": quote},
+            "target": {"kind": "answer", "clue": clue, "message_id": None, "exec_id": None, "round_id": None, "version_no": None}}
+
+
 def _rw_json(status="ready", query="VIP 保级规则是什么", named=None, same=False, missing=None, rc="", conf=0.9, **extra):
-    obj = {"status": status, "standalone_query": query, "response_constraint": rc,
+    obj = {"schema_version": "rewrite-v4", "query_task_ids": ["T1"] if status == "ready" else [],
+           "status": status, "standalone_query": query, "response_constraint": rc,
            "missing_context": missing or [], "confidence": conf,
            "named_feature_ids": named or [], "same_topic": same}
     obj.update(extra)
@@ -963,7 +976,7 @@ def _rw_json(status="ready", query="VIP 保级规则是什么", named=None, same
 def _rw(status="ready", query="VIP 保级规则是什么", missing=None, rc=""):
     return {"status": status, "standalone_query": query, "rewrite_query": query, "same_topic": False,
             "named_feature_ids": [], "response_constraint": rc, "missing_context": missing or [],
-            "confidence": 0.9, "extra_keys": [], "prompt_ver": "rewrite-v3"}
+            "confidence": 0.9, "extra_keys": [], "prompt_ver": "rewrite-v4"}
 
 
 class _RwModels:
@@ -985,7 +998,8 @@ def test_q17_schema_maps_to_legacy_fields():
     # AT-35：Rewriter 未检索就下的知识结论不采信，只记字段名
     assert got["extra_keys"] == ["answer"]
     needs = parse_rewrite_v3(_rw_json("needs_context", "不该有的问句",
-                                      missing=[{"task_id": "T1", "type": "history_object", "clue": "此前的渠道"}]))
+                                      missing=[{"task_id": "T1", "type": "history_object", "clue": "此前的渠道",
+                                        "history_requirement": _rewrite_history_requirement("T1", "此前的渠道", "此前的渠道")}]))
     assert needs["standalone_query"] == "" and needs["rewrite_query"] == ""
 
 
@@ -1066,11 +1080,12 @@ def test_q17_c33_at03_needs_context_does_not_retrieve(env):
     client, models, pipe, logs = env["client"], env["models"], env["pipe"], env["logs"]
     cid = _new_conv(client)
     models.replies = [_router_json("knowledge_query", False)]
-    pipe.rw = _rw("needs_context", "", missing=[{"task_id": "T1", "type": "history_object", "clue": "此前提到的渠道"}])
+    pipe.rw = _rw("needs_context", "", missing=[{"task_id": "T1", "type": "history_object", "clue": "此前提到的渠道",
+        "history_requirement": _rewrite_history_requirement("T1", "那个渠道的退款怎么算？", "此前提到的渠道")}])
     done = _last(_ask(client, cid, "那个渠道的退款怎么算？", "c33"), "done")
     assert [c[0] for c in pipe.calls] == ["rewrite"]
     assert len(models.seen) == 1
-    assert HISTORY_UNSUPPORTED in done["text"] and "此前提到的渠道" in done["text"]
+    assert "预算未配置" in done["text"] and "此前提到的渠道" in done["text"]
     row = logs.rows[done["exec_id"]]
     assert row["biz_result"] == "missing_context"
     assert row["used_knowledge_rag"] is False
@@ -1088,7 +1103,7 @@ def test_q17_needs_context_user_condition_clarifies(env):
     pipe.rw = _rw("needs_context", "", missing=[{"task_id": "T1", "type": "user_condition", "clue": "国家"}])
     done = _last(_ask(client, cid, "手续费多少", "q17-uc"), "done")
     assert done["text"] == "你想查哪个国家的渠道？"
-    assert "尚未解决的信息点：\n- 按原句查询规则：国家" in models.seen[-1][1]["content"]
+    assert "尚未解决的信息点：\n- 手续费多少：国家" in models.seen[-1][1]["content"]
     assert "停止原因：rewrite_needs_context" in models.seen[-1][1]["content"]
     assert [c[0] for c in pipe.calls] == ["rewrite"]
     row = logs.rows[done["exec_id"]]
@@ -1145,6 +1160,12 @@ def test_q18_c02_history_answer_and_no_repeat_reach_generate(env):
     pipe.answer = "VIP 有专属标识与金色昵称。"
     _answered_round(client, models, cid, "VIP 有哪些权益？", pipe.answer, "c02-1")
     models.replies = [_router_json("knowledge_query", True)]
+    selected = [r for r in env["msgs"].effective_messages(cid) if r["role"] == "assistant"][-1]
+    requirement = _history_requirement("deduplicate", "还有么？")
+    requirement["target"].update(message_id=selected["id"], exec_id=selected["exec_id"],
+                                 round_id=selected["round_id"], version_no=selected["version_no"])
+    env["prep"].replies = [_prep_json([_task("T1", "VIP还有哪些其他权益", history_requirement_ids=["H1"])],
+                                    history_requirements=[requirement])]
     pipe.rw = _rw(query="VIP 除标识与金色昵称外的其他权益", rc="不重复此前已答内容")
     pipe.answer = "另有发图片权限。"
     done = _last(_ask(client, cid, "还有么？", "c02-2"), "done")
@@ -1165,7 +1186,13 @@ def test_q18_c10_verification_target_is_previous_answer(env):
     pipe.answer = "退款当天到账。"
     _answered_round(client, models, cid, "退款多久到账？", pipe.answer, "c10-1")
     models.replies = [_router_json("knowledge_query", True)]
-    prep.replies = [_prep_json([_task("T1", "核验上一条关于退款到账时间的说法", mode="核验")])]
+    selected = [r for r in env["msgs"].effective_messages(cid) if r["role"] == "assistant"][-1]
+    requirement = _history_requirement("verification", "你刚才的退款说法有依据吗？")
+    requirement["target"].update(message_id=selected["id"], exec_id=selected["exec_id"],
+                                 round_id=selected["round_id"], version_no=selected["version_no"])
+    prep.replies = [_prep_json([_task("T1", "核验上一条关于退款到账时间的说法", mode="核验",
+        history_requirement_ids=["H1"], target={"kind": "history_answer", "text": "", "history_requirement_id": "H1"})],
+        history_requirements=[requirement])]
     _last(_ask(client, cid, "你刚才的退款说法有依据吗？", "c10-2"), "done")
     handoff = pipe.cfgs[-1]["_handoff"]
     assert handoff["verify"] is True
@@ -1177,22 +1204,33 @@ def test_q18_c10_verification_target_is_previous_answer(env):
     assert "先明确更正" in user
 
 
+def _history_requirement(purpose, quote):
+    return {"requirement_id": "H1", "task_ids": ["T1"], "purpose": purpose, "required": True, "required_scope": "full",
+            "source": {"kind": "current_input", "quote": quote},
+            "target": {"kind": "answer", "clue": "此前回答", "message_id": None,
+                       "exec_id": None, "round_id": None, "version_no": None}}
+
+
 @pytest.mark.parametrize("task_mode,rc,gap", [
     ("查询", "别重复之前说的", "此前回答原文（要求不重复）"),
     ("核验", "", "被核验的此前回答原文"),
 ])
 def test_q18_c34_contract_fails_without_history(env, task_mode, rc, gap):
-    """C34：要求不重复/核验但没有可用的此前回答 → 合同校验失败，不检索、不生成、不当正常通过。"""
+    """C34 正例：用户确实指向此前回答却无原文，不得当作普通新问题通过。"""
     client, models, prep, pipe, logs = env["client"], env["models"], env["prep"], env["pipe"], env["logs"]
     cid = _new_conv(client)
     models.replies = [_router_json("knowledge_query", False)]
-    prep.replies = [_prep_json([_task("T1", "查退款规则", mode=task_mode)])]
+    original = "核验你此前的退款回答" if task_mode == "核验" else "继续此前退款回答，别重复之前说的"
+    prep.replies = [_prep_json([_task("T1", "查退款规则", mode=task_mode,
+        history_requirement_ids=["H1"], target={"kind": "history_answer", "text": "", "history_requirement_id": "H1"})],
+        history_requirements=[_history_requirement("verification" if task_mode == "核验" else "deduplicate", original)])]
     pipe.rw = _rw(query="退款规则", rc=rc)
-    err = _last(_ask(client, cid, "退款规则？", "c34-" + task_mode), "error")
-    assert err["type"] == "generate_contract_fail"
-    assert gap in err["message"]
-    assert [c[0] for c in pipe.calls] == ["rewrite"]
-    assert logs.rows[err["exec_id"]]["exec_state"] == "failed"
+    ev = _ask(client, cid, original, "c34-" + task_mode)
+    done = _last(ev, "done")
+    assert "查找历史预算未配置，本轮无法继续读取指定历史原文" in done["text"]
+    assert pipe.calls == []
+    assert logs.rows[done["exec_id"]]["biz_result"] == "insufficient"
+    assert logs.rows[done["exec_id"]]["exec_state"] == "completed"
 
 
 def test_q18_at22_excerpt_marked_and_hash_not_reused():
@@ -1293,6 +1331,29 @@ def test_q19_check_schema():
     assert parse_check(_chk("fail", [_issue("", ids=())]), ids, draft)["issues"][0]["answer_span"] == ""
 
 
+def test_q19_fail_with_valid_issues_preserves_unreported_conflict():
+    raw = json.dumps({"check_status": "fail", "issues": [
+        {"answer_span": "当天到账", "evidence_ids": ["E1"], "reason": "原文只规定需审核，未承诺到账时间。"}
+    ]}, ensure_ascii=False)
+    got = parse_check(raw, ["E1"], "审核通过后当天到账。")
+    assert got["check_status"] == "fail" and len(got["issues"]) == 1
+    assert got["conflict"] is None  # 未报告，不能伪装成已确认无冲突。
+
+
+@pytest.mark.parametrize("body,detail", [
+    ({"check_status": "fail", "issues": []}, "status_issues_mismatch"),
+    ({"check_status": "fail", "issues": [_issue("当天到账", ids=("E9",))]}, "evidence_ids"),
+    ({"check_status": "fail", "issues": [_issue("不存在的摘录")]}, "answer_span"),
+    ({"check_status": "fail", "issues": [_issue("当天到账", reason="")]}, "issue_fields"),
+    ({"check_status": "fail", "issues": [_issue("当天到账")], "conflict": None}, "conflict"),
+    ({"check_status": "fail", "issues": [_issue("当天到账")], "conflict": "false"}, "conflict"),
+])
+def test_q19_missing_conflict_does_not_relax_substantive_issue_validation(body, detail):
+    with pytest.raises(CheckError) as info:
+        parse_check(json.dumps(body, ensure_ascii=False), ["E1"], "审核通过后当天到账。")
+    assert (info.value.code, info.value.detail) == ("check_invalid", detail)
+
+
 @pytest.mark.parametrize("raw,code,detail", [
     ("", "check_fail", "empty_response"),
     ("不是 JSON", "check_invalid", "not_json"),
@@ -1310,6 +1371,27 @@ def test_q19_check_schema_rejects_illegal(raw, code, detail):
     with pytest.raises(CheckError) as info:
         parse_check(raw, ["E1"], "审核通过后当天到账。")
     assert (info.value.code, info.value.detail) == (code, detail)
+
+
+def test_q19_unreported_conflict_still_repairs_and_records_unknown(env):
+    client, models, pipe, logs, msgs, check = (
+        env["client"], env["models"], env["pipe"], env["logs"], env["msgs"], env["check"],
+    )
+    cid = _new_conv(client)
+    models.replies = [_router_json("knowledge_query", False)]
+    pipe.answer = "A 渠道退款审核通过后当天到账。"
+    repaired = "A 渠道退款需要审核；本次原文不足以确认当天到账。"
+    check.replies = [json.dumps({"check_status": "fail", "issues": [_issue("当天到账")]}, ensure_ascii=False),
+                     repaired, _chk("pass")]
+    events = _ask(client, cid, "A 渠道退款要审核吗？当天到账吗？", "conflict-missing-fail")
+    done = _last(events, "done")
+    assert done["text"] == repaired and _assistant_texts(msgs, cid) == [repaired]
+    assert not any(kind == "error" for kind, _ in events)
+    row = logs.rows[done["exec_id"]]
+    assert row["check_status"] == "pass"
+    assert row["call_usage"]["check"] == 2 and row["call_usage"]["repair"] == 1
+    assert row["evidence_check"]["repair_count"] == 1
+    assert [r["conflict"] for r in row["evidence_check"]["rounds"]] == [None, False]
 
 
 def test_q19_at30_fail_repair_once_then_pass(env):
@@ -1338,8 +1420,12 @@ def test_q19_at30_fail_repair_once_then_pass(env):
     assert row["call_usage"]["check"] == 2 and row["call_usage"]["repair"] == 1
     # 检查输入：同一份 c_gen、带 E 编号、待检查的是新草稿
     first_in, second_in = check.seen[0][1]["content"], check.seen[2][1]["content"]
-    assert "[E1] path=a.md chunk_id=c1\n正文" in first_in
+    # Check 与单次修正使用同一份来源身份及正文，防止修正时再次错配标题。
+    evidence_block = '[E1] path=a.md chunk_id=c1 heading="" feature_id="vip"\n【E1 正文开始】\n正文\n【E1 正文结束】'
+    assert evidence_block in first_in and evidence_block in second_in
+    assert evidence_block in check.seen[1][1]["content"]
     assert first_in.endswith(f"待检查答案：\n{pipe.answer}\n\n只输出 JSON。")
+    assert '原始用户输入（仅来源事实，不能扩充当前执行任务）："A 渠道退款要审核吗？当天到账吗？"' in first_in
     assert second_in.endswith(f"待检查答案：\n{repaired}\n\n只输出 JSON。")
     assert "审核通过后当天到账" in check.seen[1][1]["content"]
 
@@ -1439,17 +1525,48 @@ def test_q19_at18_numbers_present_but_relation_wrong_fails(env):
     assert "数字都出现在原文里但业务关系说错" in settings.CHECK_PROMPT
 
 
-def test_q19_leaked_number_forces_fail_even_if_model_passes(env):
-    """旧数字规则并入检查：数字不在证据中 → 即使模型判 pass 也按 fail 进入修正。"""
+@pytest.mark.parametrize(("question", "answer"), [
+    ("26年5月的时候，拉新是什么业务？", "无法确认2026年5月的历史规则。"),
+    ("VIP 是什么？", "**T1：VIP 的含义**\n**1. 付费身份**"),
+    ("保级线？", "保级线是 99999。"),
+])
+def test_number_guard_suspended_does_not_override_model_pass(env, question, answer):
+    """用户批准暂时停用代码数字守卫；模型通过后不因数字集合额外触发修正。
+
+    99999 场景只证明程序采纳模型判断，不把替身 pass 当作业务数字正确的证据。
+    """
+    client, models, pipe, logs, check = env["client"], env["models"], env["pipe"], env["logs"], env["check"]
+    cid = _new_conv(client)
+    models.replies = [_router_json("knowledge_query", False)]
+    pipe.answer = answer
+    check.replies = [_chk("pass")]
+    done = _last(_ask(client, cid, question, "guard-suspended"), "done")
+    assert done is not None and done["status"] == "success"
+    assert done["text"] == answer
+    record = logs.rows[done["exec_id"]]["evidence_check"]
+    assert record["repair_count"] == 0
+    assert len(record["rounds"]) == len(check.seen) == 1
+    assert record["rounds"][0]["check_status"] == "pass"
+    assert record["rounds"][0]["issues"] == []
+
+
+def test_number_guard_suspended_keeps_model_numeric_failure(env):
+    """停用字符串数字守卫不撤销模型对无依据业务数值的否决。"""
     client, models, pipe, logs, check = env["client"], env["models"], env["pipe"], env["logs"], env["check"]
     cid = _new_conv(client)
     models.replies = [_router_json("knowledge_query", False)]
     pipe.answer = "保级线是 99999。"
-    check.replies = [_chk("pass"), "文档未写保级线的具体数字。", _chk("pass")]
+    issue = _issue(pipe.answer, reason="原文没有保级线 99999 的依据")
+    check.replies = [_chk("fail", [issue]), pipe.answer, _chk("fail", [issue])]
     done = _last(_ask(client, cid, "保级线？", "leak"), "done")
-    assert done["text"] == "文档未写保级线的具体数字。"
-    first = logs.rows[done["exec_id"]]["evidence_check"]["rounds"][0]
-    assert first["check_status"] == "fail" and "99999" in first["issues"][-1]["reason"]
+    assert "已修正一次仍未通过" in done["text"]
+    assert done["text"] != pipe.answer
+    record = logs.rows[done["exec_id"]]["evidence_check"]
+    assert record["repair_count"] == 1
+    assert len(record["rounds"]) == 2
+    assert all(r["check_status"] == "fail" for r in record["rounds"])
+    assert all(len(r["issues"]) == 1 and r["issues"][0]["reason"] == issue["reason"]
+               for r in record["rounds"])
 
 
 def test_q19_conflict_from_check_sets_biz_result(env):
@@ -1649,3 +1766,251 @@ def test_q10_frontend_draft_check_and_reconnect():
                    "if (!terminalSeen)", '"/status"', "已按原文修正"):
         assert needle in QA_JS
     assert "is_disconnected" not in (ROOT / "site" / "kb-api" / "app" / "main.py").read_text(encoding="utf-8")
+
+
+def test_chk03_all_ready_group_is_enforced_in_actual_orchestration(env):
+    """整体组不齐，真实编排不检索或生成其中单方。"""
+    client, models, prep, pipe = env['client'], env['models'], env['prep'], env['pipe']
+    cid = _new_conv(client)
+    original = '解释VIP和币商，全部组合后再回答'
+    models.replies = [_router_json('knowledge_query', False), json.dumps({'clarification': '请指定币商渠道'})]
+    prep.replies = [_prep_json([_task('T1', '解释VIP'), _task('T2', '解释币商渠道',
+        check='needs_user_input', gap_ids=['G1'])], gaps=[_gap('G1', ['T2'], clue='币商渠道')],
+        answer_groups=[{'group_id': 'A1', 'task_ids': ['T1', 'T2'], 'policy': 'all_ready',
+                       'source': {'kind': 'current_input', 'quote': '全部组合后再回答'}}])]
+    ev = _ask(client, cid, original, 'chk03-group')
+    assert _last(ev, 'done') is not None
+    assert pipe.calls == []
+    row = env['logs'].rows[_exec_id(ev)]
+    assert row['biz_result'] == 'clarify'
+    assert [t['check'] for t in row['task_prep']['tasks']] == ['blocked_by_dependency', 'needs_user_input']
+
+
+def test_chk04_router_false_binds_selected_old_clarification_in_orchestration(env):
+    client, models, prep, pipe, msgs, logs = (env[k] for k in ('client', 'models', 'prep', 'pipe', 'msgs', 'logs'))
+    cid = _new_conv(client)
+    user = msgs.append_user(cid, '请澄清渠道', 'chk04-history', 'chk04-e1')
+    old = msgs.append_assistant(cid, user, 'chk04-e1', '第一个转账；第二个YallaPay', 'complete')
+    current = msgs.append_assistant(cid, user, 'chk04-e2', '第一个YallaPay；第二个IAP', 'complete', 'refresh', version_no=2, is_current=0)
+    msgs.adopt_version(cid, user['round_id'], current['id'])
+    logs.rows.update({'chk04-e1': {'biz_result': 'clarify'}, 'chk04-e2': {'biz_result': 'clarify'}})
+    original = '按第1版澄清中的第二个渠道，解释充值规则'
+    requirement = _history_requirement('continuation', original)
+    requirement['target'].update(kind='clarification', clue='第1版澄清', message_id=old['id'],
+        exec_id='chk04-e1', round_id=user['round_id'], version_no=1)
+    models.replies = [_router_json('knowledge_query', False)]
+    prep.replies = [_prep_json([_task('T1', '解释YallaPay充值规则', history_requirement_ids=['H1'],
+        target={'kind': 'history_clarification', 'text': '', 'history_requirement_id': 'H1'})], history_requirements=[requirement])]
+    pipe.rw = _rw(query='YallaPay充值规则')
+    done = _last(_ask(client, cid, original, 'chk04-old-selected'), 'done')
+    assert done['status'] == 'success'
+    assert logs.rows[done['exec_id']]['requires_history'] is False
+    assert old['id'] in prep.seen[-1][1]['content']
+    rewrite_brief = pipe.cfgs[0]['_task_brief']
+    assert '第二个YallaPay' in rewrite_brief and '第二个IAP' not in rewrite_brief
+    assert old['id'] in rewrite_brief and 'chk04-e1' in rewrite_brief
+    handoff = pipe.cfgs[-1]['_handoff']
+    assert '第二个YallaPay' in str(handoff['history']) and '第二个IAP' not in str(handoff['history'])
+
+
+def _chk05_rewrite_queue(env, monkeypatch, replies):
+    pipe = env['pipe']
+    previous = pipe.rewrite
+    seen = []
+    async def rewrite(original, history, cfg):
+        seen.append((original, dict(cfg)))
+        pipe.rw = replies.pop(0)
+        return await previous(original, history, cfg)
+    monkeypatch.setattr(pipe, 'rewrite', rewrite)
+    return seen
+
+
+def test_chk05_rewrite_local_gap_shrinks_scope_without_new_history(env, monkeypatch):
+    cid = _new_conv(env['client'])
+    env['models'].replies = [_router_json('knowledge_query', False)]
+    env['prep'].replies = [_prep_json([_task('T1', '查未指定渠道退款'), _task('T2', '解释VIP')], rc='用表格')]
+    seen = _chk05_rewrite_queue(env, monkeypatch, [
+        _rw('needs_context', '', missing=[{'task_id': 'T1', 'type': 'user_condition', 'clue': '退款渠道'}]),
+        dict(_rw(query='VIP规则', rc='简短'), query_task_ids=['T2'])])
+    done = _last(_ask(env['client'], cid, '查未指定渠道退款并解释VIP，用表格', 'chk05-partial'), 'done')
+    assert [c[0] for c in env['pipe'].calls] == ['rewrite', 'rewrite', 'retrieve', 'rerank', 'generate']
+    assert '解释VIP' in seen[1][0] and '未指定渠道退款' not in seen[1][0]
+    assert '用表格' in seen[1][0] and seen[1][1]['_task_ids'] == ['T2']
+    assert env['logs'].rows[done['exec_id']]['biz_result'] == 'partial'
+    assert env['logs'].rows[done['exec_id']]['call_usage']['rewrite'] == 2
+
+
+def test_chk05_unknown_rewrite_task_is_system_error(env):
+    cid = _new_conv(env['client'])
+    env['pipe'].rw = _rw('needs_context', '', missing=[{'task_id': 'T9', 'type': 'user_condition', 'clue': '不存在任务'}])
+    ev = _ask(env['client'], cid, '解释VIP', 'chk05-invalid')
+    assert _last(ev, 'error')['type'] == 'rewrite_fail'
+    assert _last(ev, 'done') is None
+    assert [c[0] for c in env['pipe'].calls] == ['rewrite']
+
+
+def test_chk05_second_rewrite_failure_is_system_error_not_condition_clarification(env, monkeypatch):
+    cid = _new_conv(env['client'])
+    env['prep'].replies = [_prep_json([_task('T1', '查退款'), _task('T2', '解释VIP')])]
+    _chk05_rewrite_queue(env, monkeypatch, [
+        _rw('needs_context', '', missing=[{'task_id': 'T1', 'type': 'user_condition', 'clue': '渠道'}]),
+        ModelError('llm_fail', '受控第二次调用失败')])
+    ev = _ask(env['client'], cid, '查退款并解释VIP', 'chk05-retry-error')
+    assert _last(ev, 'error')['type'] == 'rewrite_fail'
+    assert [c[0] for c in env['pipe'].calls] == ['rewrite', 'rewrite']
+
+
+def test_chk05_two_rewrites_exhausted_never_reuse_old_query_for_remaining_task(env, monkeypatch):
+    cid = _new_conv(env['client'])
+    env['models'].replies = [_router_json('knowledge_query', False), json.dumps({'clarification': '请补充渠道与对象'})]
+    env['prep'].replies = [_prep_json([_task('T1', '查退款'), _task('T2', '查首充'), _task('T3', '解释VIP')])]
+    _chk05_rewrite_queue(env, monkeypatch, [
+        _rw('needs_context', '', missing=[{'task_id': 'T1', 'type': 'user_condition', 'clue': '退款渠道'}]),
+        _rw('needs_context', '', missing=[{'task_id': 'T2', 'type': 'user_condition', 'clue': '首充对象'}])])
+    done = _last(_ask(env['client'], cid, '查退款、首充并解释VIP', 'chk05-quota'), 'done')
+    assert [c[0] for c in env['pipe'].calls] == ['rewrite', 'rewrite']
+    assert '解释VIP' in done['text'] and '未执行' in done['text']
+    assert '改写上限' in done['text']
+    assert env['logs'].rows[done['exec_id']]['call_usage']['rewrite'] == 2
+
+
+def test_chk05_scope_shrink_without_remaining_budget_reports_independent_task_unexecuted(env, monkeypatch):
+    from app.recall import RecallBudget
+    monkeypatch.setattr(main, 'budget_for', lambda accepted, deadline: RecallBudget(deadline, calls=0, steps=0, parallel=0, tokens=0))
+    cid = _new_conv(env['client'])
+    env['models'].replies = [_router_json('knowledge_query', False), json.dumps({'clarification': '请指定退款渠道'})]
+    env['prep'].replies = [_prep_json([_task('T1', '查退款'), _task('T2', '解释VIP')])]
+    env['pipe'].rw = _rw('needs_context', '', missing=[{'task_id': 'T1', 'type': 'user_condition', 'clue': '退款渠道'}])
+    done = _last(_ask(env['client'], cid, '查退款并解释VIP', 'chk05-no-budget'), 'done')
+    assert [c[0] for c in env['pipe'].calls] == ['rewrite']
+    assert '解释VIP' in done['text'] and '预算' in done['text'] and '未执行' in done['text']
+    assert env['logs'].rows[done['exec_id']]['call_usage']['rewrite'] == 1
+
+
+def test_chk05_whole_answer_group_does_not_shrink_into_single_side_after_rewrite(env):
+    cid = _new_conv(env['client'])
+    env['models'].replies = [_router_json('knowledge_query', False), json.dumps({'clarification': '请指定退款渠道'})]
+    env['prep'].replies = [_prep_json([_task('T1', '查退款'), _task('T2', '解释VIP')],
+        answer_groups=[{'group_id': 'A1', 'task_ids': ['T1', 'T2'], 'policy': 'all_ready',
+            'source': {'kind': 'current_input', 'quote': '全部组合后再回答'}}])]
+    env['pipe'].rw = _rw('needs_context', '', missing=[{'task_id': 'T1', 'type': 'user_condition', 'clue': '退款渠道'}])
+    done = _last(_ask(env['client'], cid, '查退款和VIP，全部组合后再回答', 'chk05-whole'), 'done')
+    assert done['text'] == '请指定退款渠道'
+    assert [c[0] for c in env['pipe'].calls] == ['rewrite']
+    assert env['logs'].rows[done['exec_id']]['biz_result'] == 'clarify'
+
+
+@pytest.mark.parametrize('expression', ['不重复', '避免重复', '别重复', '不要赘述'])
+def test_chk06_plain_expression_with_unrelated_history_keeps_current_goal(env, expression):
+    cid = _new_conv(env['client'])
+    env['pipe'].answer = '无关旧回答'
+    _answered_round(env['client'], env['models'], cid, '无关问题', '无关旧回答', 'chk06-before')
+    env['prep'].replies = [_prep_json([_task('T1', '解释VIP权益', constraints=[expression])], rc=expression)]
+    env['pipe'].rw = _rw(query='VIP权益', rc=expression)
+    env['pipe'].answer = 'VIP权益说明'
+    done = _last(_ask(env['client'], cid, '解释VIP权益，' + expression, 'chk06-plain'), 'done')
+    assert done['statuses']['biz_result'] == 'answered'
+    cfg = env['pipe'].cfgs[-1]
+    assert cfg['_handoff']['history'] == [] and cfg['_handoff']['avoid_repeat'] is False
+    assert expression in cfg['_effective_input']['text']
+    generated = Pipeline(None, None, lambda: {}).generate_messages('原始句', env['pipe'].rw, [_BLOCK], cfg)[1]['content']
+    assert '无关旧回答' not in generated and expression in generated
+
+
+def test_chk06_partial_scope_reaches_check_repair_without_reactivating_pending_task(env):
+    cid = _new_conv(env['client'])
+    env['prep'].replies = [_prep_json([_task('T1', '查渠道退款', check='needs_user_input', gap_ids=['G1']),
+                                     _task('T2', '解释VIP权益')], gaps=[_gap('G1', ['T1'], clue='退款渠道')])]
+    env['pipe'].rw = dict(_rw(query='VIP权益'), query_task_ids=['T2'])
+    env['pipe'].answer = 'VIP承诺未获原文支持'
+    env['check'].replies = [_chk('fail', [_issue('VIP承诺未获原文支持')]), 'VIP权益说明', _chk('pass')]
+    done = _last(_ask(env['client'], cid, '查渠道退款并解释VIP权益', 'chk06-partial'), 'done')
+    assert done['statuses']['biz_result'] == 'partial'
+    assert ('generate', '解释VIP权益') in env['pipe'].calls
+    assert [c[1] for c in env['pipe'].calls if c[0] == 'retrieve'] == ['VIP权益']
+    for messages in env['check'].seen:
+        content = messages[1]['content']
+        assert content.startswith('当前原句：解释VIP权益\n')
+        assert '[未完成] T1' in content and '[执行] T1' not in content
+        assert '原始用户输入（仅来源事实' in content
+    assert len(env['check'].seen) == 3
+
+
+def test_chk06_current_verification_target_survives_real_flow(env):
+    cid = _new_conv(env['client'])
+    env['prep'].replies = [_prep_json([_task('T1', '核验链接支付首充说法', mode='核验',
+        target={'kind': 'current_input', 'text': '链接支付不计首充', 'history_requirement_id': None})])]
+    env['pipe'].rw = _rw(query='链接支付首充规则')
+    done = _last(_ask(env['client'], cid, '核验链接支付不计首充', 'chk06-current'), 'done')
+    assert done['statuses']['biz_result'] == 'answered'
+    target = env['pipe'].cfgs[-1]['_handoff']['verification_targets'][0]
+    assert target == {'task_id': 'T1', 'kind': 'current_input', 'text': '链接支付不计首充', 'reference': None}
+
+
+def test_chk06_cleared_history_after_rewrite_cannot_reach_retrieve(env, monkeypatch):
+    import asyncio
+    cid = _new_conv(env['client'])
+    env['pipe'].answer = '退款当天到账'
+    _answered_round(env['client'], env['models'], cid, '退款规则', '退款当天到账', 'chk06-hist-before')
+    row = [m for m in env['msgs'].effective_messages(cid) if m['role'] == 'assistant'][-1]
+    h = _history_requirement('verification', '核验此前退款回答')
+    h['target'].update(message_id=row['id'], exec_id=row['exec_id'], round_id=row['round_id'], version_no=row['version_no'])
+    env['prep'].replies = [_prep_json([_task('T1', '核验此前退款回答', mode='核验', history_requirement_ids=['H1'],
+        target={'kind': 'history_answer', 'text': '', 'history_requirement_id': 'H1'})], history_requirements=[h])]
+    previous = env['pipe'].rewrite
+    async def clear_after_rewrite(*args):
+        result = await previous(*args)
+        response = await asyncio.to_thread(env['client'].post, f'/api/kb/conversations/{cid}/clear')
+        assert response.status_code == 200
+        return result
+    monkeypatch.setattr(env['pipe'], 'rewrite', clear_after_rewrite)
+    env['pipe'].calls.clear()
+    ev = _ask(env['client'], cid, '核验此前退款回答', 'chk06-clear')
+    assert _last(ev, 'error')['type'] == 'generate_contract_fail'
+    assert [c[0] for c in env['pipe'].calls] == ['rewrite']
+    assert _last(ev, 'done') is None
+
+
+def test_chk07_persisted_initial_and_final_scopes_are_distinct_after_rewrite_gap(env, monkeypatch):
+    cid = _new_conv(env['client'])
+    env['models'].replies = [_router_json('knowledge_query', False)]
+    env['prep'].replies = [_prep_json([_task('T1', '查退款'), _task('T2', '解释VIP')])]
+    _chk05_rewrite_queue(env, monkeypatch, [
+        _rw('needs_context', '', missing=[{'task_id': 'T1', 'type': 'user_condition', 'clue': '退款渠道'}]),
+        dict(_rw(query='VIP权益'), query_task_ids=['T2'])])
+    done = _last(_ask(env['client'], cid, '查退款并解释VIP', 'chk07-scope'), 'done')
+    facts = env['logs'].get_round(done['exec_id'])['task_check']
+    assert facts['initial']['router']['requires_history'] is False
+    assert [t['check'] for t in facts['initial']['tasks']] == ['ready', 'ready']
+    final = facts['final']
+    assert final['effective_task_ids'] == ['T2']
+    assert final['consumers']['retrieve'] == final['consumers']['generate'] == final['consumers']['check'] == ['T2']
+    assert final['tasks'][0]['completion'] == 'uncompleted' and '渠道' in final['tasks'][0]['reason']
+    assert final['tasks'][1]['completion'] == 'completed'
+    assert final['statuses']['runtime_save'] == final['statuses']['msg_save'] == 'saved'
+    assert [c['task_ids'] for c in final['consumer_calls'] if c['stage'] == 'rewrite'] == [['T1', 'T2'], ['T2']]
+
+
+def test_chk07_runtime_final_update_failure_keeps_final_unknown_even_if_message_saved(env, monkeypatch):
+    previous = env['logs'].update_round
+    def fail_final(rid, fields):
+        if (fields.get('task_check') or {}).get('final') is not None:
+            return False
+        return previous(rid, fields)
+    monkeypatch.setattr(env['logs'], 'update_round', fail_final)
+    cid = _new_conv(env['client'])
+    done = _last(_ask(env['client'], cid, '解释VIP', 'chk07-final-fail'), 'done')
+    assert done['msg_save'] == 'saved' and done['statuses']['runtime_save'] == 'partial'
+    assert _assistant_texts(env['msgs'], cid) == [env['pipe'].answer]
+    assert env['logs'].get_round(done['exec_id'])['task_check']['final'] is None
+
+
+def test_chk07_no_task_completed_when_evidence_check_fails(env):
+    cid = _new_conv(env['client'])
+    env['check'].replies = [_chk('fail', [_issue('无依据')]), '仍无依据', _chk('fail', [_issue('仍无依据')])]
+    ev = _ask(env['client'], cid, '解释VIP', 'chk07-check-fail')
+    error = _last(ev, 'error')
+    facts = env['logs'].get_round(error['exec_id'])['task_check']['final']
+    assert facts['consumers']['generate'] == ['T1']
+    assert facts['completed_task_ids'] == []
+    assert facts['tasks'][0]['completion'] == 'uncompleted'

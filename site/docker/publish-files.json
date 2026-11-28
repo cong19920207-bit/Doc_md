@@ -17,6 +17,7 @@
     "site/feature-interaction/workbench.css": "feature-interaction/workbench.css",
     "site/kb-admin/admin.css": "kb-admin/admin.css",
     "site/kb-admin/admin.js": "kb-admin/admin.js",
+    "site/kb-admin/correction-audit.js": "kb-admin/correction-audit.js",
     "site/kb-admin/index.html": "kb-admin/index.html",
     "site/feature-interaction/themes/_apply.css": "feature-interaction/themes/_apply.css",
     "site/feature-interaction/themes/a-gits.css": "feature-interaction/themes/a-gits.css",

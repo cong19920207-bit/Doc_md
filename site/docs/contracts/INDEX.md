@@ -1,6 +1,6 @@
 ---
 title: 本站实现契约
-updated: "2026-10-14"
+updated: "2026-11-27"
 ---
 
 # 实现契约
@@ -27,6 +27,8 @@ updated: "2026-10-14"
 | 问答反馈与对话样式 | [`kb-qa-feedback/contract.md`](kb-qa-feedback/contract.md) | [`../design/kb-qa-feedback/INDEX.md`](../design/kb-qa-feedback/INDEX.md) |
 | H5 关系图 / 文档索引 / 核心文档发布 | [`h5-kb/contract.md`](h5-kb/contract.md) | [`../design/h5-kb/PRD-H5知识库-v1.md`](../design/h5-kb/PRD-H5知识库-v1.md) |
 | H5 工作台主题 | [`h5-theme/contract.md`](h5-theme/contract.md) | [`../design/h5-theme/INDEX.md`](../design/h5-theme/INDEX.md) |
+
+输入纠错的登记、确认、检索与回答版本见[问答 §13](kb-qa/contract.md#input-correction)。管理权限、样本来源、词库回退、设置及删除见[账号与管理 §15](kb-auth/contract.md#correction-governance)。
 
 ## 核心文档迁移整合
 

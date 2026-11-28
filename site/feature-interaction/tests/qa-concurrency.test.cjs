@@ -4,27 +4,27 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const response = (data, status=200) => ({ok:status<400,status,json:async()=>data});
+const response = (data, status=200) => ({ok:status<400,status,headers:{get:()=> 'application/json'},json:async()=>data});
 const deferred = () => { let resolve, reject; const promise=new Promise((a,b)=>{resolve=a;reject=b;}); return {promise,resolve,reject}; };
 async function flush(){for(let i=0;i<15;i++) await new Promise(resolve=>setImmediate(resolve));}
 
 // Execute the production script. Only network, time and DOM boundaries are controlled.
 function harness(){
   const elements=new Map(), clicks=[], requests=[], streams=new Map(), hooks=new Map(), timers=[];
-  const notices=[], redirects=[];
+  const notices=[], redirects=[], inputs=new Map(),accepted=[], jobs=new Map();
   let account={id:'u1',username:'test',permissions:[]}, nextId=3;
   const server=[{id:'A',title:'A_ONLY',messages:[]},{id:'B',title:'B_ONLY',messages:[]}];
   function el(id){
     if(!elements.has(id)){
       let html='';
       elements.set(id,{
-        id,hidden:false,value:'',textContent:'',disabled:false,style:{},events:{},renders:0,
+        id,hidden:false,value:'',textContent:'',disabled:false,style:{},dataset:{},events:{},renders:0,
         scrollTop:0,scrollHeight:100,clientHeight:100,selectionStart:0,selectionEnd:0,
         get innerHTML(){return html;},set innerHTML(v){html=v;this.renders++;},
         classList:{add(){},remove(){},toggle(){},contains(){return false;}},
         addEventListener(n,f){this.events[n]=f;},setAttribute(){},
         querySelector(){return null;},querySelectorAll(){return [];},contains(){return true;},
-        appendChild(){},insertAdjacentHTML(_p,s){html+=s;},focus(){},remove(){}
+        append(){},appendChild(){},replaceChildren(...nodes){this.children=nodes;},insertAdjacentHTML(_p,s){html+=s;},focus(){},remove(){}
       });
     }
     return elements.get(id);
@@ -49,13 +49,34 @@ function harness(){
     if(url.endsWith('/conversations')&&method==='POST'){
       const c={id:'C'+nextId++,title:'新对话',messages:[]};server.push(c);return response(c);
     }
-    if(url.endsWith('/ask')){
-      let controller;const stream={body,cancelled:false};
+    if(url.endsWith('/return-state')) return response({new_conversation:false});
+    if(url.endsWith('/current-input')) return response({card:null});
+    if(url.endsWith('/inputs') && method==='POST'){
+      const id=body.client_request_id;
+      const card={input_id:id,conversation_id:body.conversation_id,state:'finalized',raw_text:body.query,
+        client_request_id:id,spans:[],revision:{effective_text:body.query,input_revision_id:'rev-'+id}};
+      inputs.set(id,card);
+      return response(card);
+    }
+    if(url.endsWith('/accept')){
+      const id=url.split('/').at(-2),card=inputs.get(id);
+      const job={round_id:'exec-'+id,client_request_id:id,conversation_id:card.conversation_id,query:card.raw_text};
+      Object.assign(card,{state:'accepted',exec_id:job.round_id,user_msg_id:'user-'+id});
+      accepted.push({body:job});jobs.set(job.round_id,job);
+      return response({exec_id:job.round_id});
+    }
+    if(method==='GET' && url.includes('/inputs/'))return response(inputs.get(url.split('/').at(-1)));
+    if(url.endsWith('/ask') && body.op_type==='refresh'){
+      accepted.push({body});jobs.set(body.round_id,body);return response({exec_id:body.round_id});
+    }
+    if(url.endsWith('/stream')){
+      const id=url.split('/').at(-2);
+      let controller;const stream={body:jobs.get(id),cancelled:false};
       const readable=new ReadableStream({start(c){controller=c;},cancel(){stream.cancelled=true;}});
       stream.event=(name,data)=>controller.enqueue(new TextEncoder().encode('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n'));
       stream.end=()=>controller.close();stream.fail=()=>controller.error(new Error('offline'));
-      streams.set(body.round_id,stream);
-      return {ok:true,status:200,body:readable};
+      streams.set(id,stream);
+      return {ok:true,status:200,body:readable,headers:{get:()=> 'text/event-stream'}};
     }
     if(url.endsWith('/status'))return response({ok:true,terminal:false,exec_id:url.split('/').at(-2)});
     if(url.endsWith('/retry-save'))return response({ok:true});
@@ -74,7 +95,7 @@ function harness(){
     async select(id){this.click('[data-conv]',{'data-conv':id});await flush();},
     type(s){el('qaInput').value=s;el('qaInput').events.input();},
     async send(s){this.type(s);el('qaSend').events.click();await flush();return this.asks().at(-1)?.body.round_id;},
-    asks(){return requests.filter(r=>r.url.endsWith('/ask'));},
+    asks(){return accepted;},
     conv(id){return win.HayyoQA.getConversations().find(c=>c.id===id);},
     event(id,name,data){streams.get(id).event(name,data);},
     async done(id,text,extra={}){const s=streams.get(id);s.event('done',{exec_id:id,conversation_id:s.body.conversation_id,status:'success',text,...extra});s.end();await flush();},
@@ -128,13 +149,15 @@ for(const type of ['user_save_fail','save_blocked','conversation_busy'])test('AC
   await h.select('A');assert.equal(h.el('qaInput').value,'A_ONLY rejected');await h.select('B');assert.equal(h.el('qaInput').value,'B_ONLY unsent');
 });
 
-test('AC07 accepted in A cannot erase B request id used for unaccepted retry',async()=>{
-  const h=harness();await flush();const a=await h.send('A_ONLY');await h.select('B');const b=await h.send('B_ONLY');
-  const request=h.asks().at(-1).body.client_request_id;
+test('AC07 accepted in A cannot erase B request id used for unregistered retry',async()=>{
+  const h=harness();await flush();const a=await h.send('A_ONLY');await h.select('B');
+  const first=h.defer('POST','/api/kb/inputs');h.type('B_ONLY');h.el('qaSend').events.click();await flush();
+  const request=h.requests.filter(r=>r.url.endsWith('/inputs')).at(-1).body.client_request_id;
   h.event(a,'accepted',{exec_id:a,logical_round_id:'la'});
-  h.event(b,'error',{exec_id:b,type:'user_save_fail'});h.streams.get(b).end();await flush();
-  const b2=await h.send('B_ONLY');assert.equal(h.asks().at(-1).body.client_request_id,request);
-  await h.done(a,'A_ONLY');await h.done(b2,'B_ONLY');
+  first.resolve(response({message:'登记未保存'},503));await flush();
+  assert.equal(h.el('qaInput').value,'B_ONLY');
+  const b=await h.send('B_ONLY');assert.equal(h.asks().at(-1).body.client_request_id,request);
+  await h.done(a,'A_ONLY');await h.done(b,'B_ONLY');
 });
 
 test('AC08 background completion persists source and does not touch active updatedAt',async()=>{

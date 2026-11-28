@@ -245,3 +245,79 @@ CREATE TABLE IF NOT EXISTS kb_index_tasks (
   created_at DATETIME(3) NOT NULL,
   finished_at DATETIME(3) NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- BEGIN input correction schema
+CREATE TABLE IF NOT EXISTS kb_qa_inputs (
+  input_id VARCHAR(64) PRIMARY KEY,
+  conversation_id VARCHAR(64) NOT NULL,
+  account_id VARCHAR(64) NOT NULL,
+  request_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+  raw_text MEDIUMTEXT NOT NULL,
+  received_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  state VARCHAR(32) NOT NULL,
+  detection JSON NOT NULL,
+  wait_started_at DATETIME(6) NULL,
+  expires_at DATETIME(6) NULL,
+  UNIQUE KEY uq_input_send(conversation_id, request_id),
+  INDEX idx_input_owner(account_id, conversation_id, received_at),
+  FOREIGN KEY (conversation_id) REFERENCES kb_conversations(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS kb_qa_input_spans (
+  input_id VARCHAR(64) NOT NULL,
+  ordinal INT UNSIGNED NOT NULL,
+  start_cp INT UNSIGNED NOT NULL,
+  end_cp INT UNSIGNED NOT NULL,
+  snapshot JSON NOT NULL,
+  PRIMARY KEY (input_id, ordinal),
+  FOREIGN KEY (input_id) REFERENCES kb_qa_inputs(input_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS kb_qa_input_events (
+  event_no BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  input_id VARCHAR(64) NOT NULL,
+  action_key VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+  kind VARCHAR(48) NOT NULL,
+  actor_id VARCHAR(64) NOT NULL,
+  happened_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  details JSON NOT NULL,
+  UNIQUE KEY uq_input_action(input_id, action_key),
+  FOREIGN KEY (input_id) REFERENCES kb_qa_inputs(input_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS kb_qa_input_revisions (
+  input_revision_id VARCHAR(64) PRIMARY KEY,
+  input_id VARCHAR(64) NOT NULL,
+  effective_text MEDIUMTEXT NOT NULL,
+  source VARCHAR(48) NOT NULL,
+  actor_id VARCHAR(64) NOT NULL,
+  decisions JSON NOT NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  FOREIGN KEY (input_id) REFERENCES kb_qa_inputs(input_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS kb_qa_input_executions (
+  exec_id VARCHAR(64) PRIMARY KEY,
+  input_revision_id VARCHAR(64) NOT NULL,
+  user_msg_id VARCHAR(64) NOT NULL,
+  round_id VARCHAR(64) NOT NULL,
+  config_version VARCHAR(64) NOT NULL,
+  status VARCHAR(32) NOT NULL,
+  facts JSON NOT NULL,
+  INDEX idx_input_message(user_msg_id),
+  FOREIGN KEY (input_revision_id) REFERENCES kb_qa_input_revisions(input_revision_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS kb_qa_input_dispatch (
+  exec_id VARCHAR(64) PRIMARY KEY,
+  input_id VARCHAR(64) NOT NULL,
+  request_key VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+  phase VARCHAR(24) NOT NULL,
+  config_snapshot JSON NOT NULL,
+  accepted_at DATETIME(6) NOT NULL,
+  deadline DATETIME(6) NOT NULL,
+  UNIQUE KEY uq_input_dispatch(input_id, request_key),
+  INDEX idx_dispatch_phase(phase, deadline),
+  FOREIGN KEY (exec_id) REFERENCES kb_qa_input_executions(exec_id) ON DELETE CASCADE,
+  FOREIGN KEY (input_id) REFERENCES kb_qa_inputs(input_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- END input correction schema

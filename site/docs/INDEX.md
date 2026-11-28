@@ -71,5 +71,5 @@
 | `site/feature-interaction/` | H5 实现（关系图 + 知识库） |
 | `site/docker-compose.yml` 与 `site/docker/` | 本地部署入口为 `sh site/preview.sh`（先生成再启动）；Web 只挂发布产物，API 只挂核心文档，证书独立卷。禁止重新将仓库或整个 site 设为 Web 根 |
 | `workspace/_kit/admin-skin/` | 运营后台原型底稿（现网皮、对照表、金标准） |
-| `reviews/` | 按分析分类；`source/` 原始表，`summary/` 汇总 |
+| `reviews/` | 按分析分类；`原始资料/` 原始表，`汇总/` 汇总页与结论 |
 | `Aold_D/` | Word / Excel 原文（旧称 `demo/`），不默认读 |

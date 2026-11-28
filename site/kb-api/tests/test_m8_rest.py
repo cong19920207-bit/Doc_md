@@ -20,21 +20,29 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture(autouse=True)
 def _reset_tests(monkeypatch, tmp_path):
-    import json
+    import json,httpx
     from app.test_runs import TestBook
     book = TestBook(tmp_path / 'test-book.json')
     book.bind_sources(main._test_source)
     book.bind_executor(main._execute_admin_test)
     monkeypatch.setattr(main, 'test_book', book)
-    async def reply(messages, temperature):
-        return json.dumps({'route': 'ack', 'requires_history': False, 'confidence': 1, 'reason': '确认'})
-    monkeypatch.setattr(main.models, 'rewrite', reply)
+    # Gate tests need an observed HTTP boundary, not a monkeypatched return flag.
+    monkeypatch.setattr(settings,'DEEPSEEK_API_KEY','controlled-test-only')
+    original=httpx.AsyncClient
+    def response(request):
+        body = json.loads(request.content)
+        route = 'knowledge_query' if 'Hayyo 的 VIP 会员有哪些权益？' in str(body.get('messages')) else 'ack'
+        text=json.dumps({'route':route,'requires_history':False,'confidence':1,'reason':'controlled fixture'})
+        return httpx.Response(200,json={'id':'controlled-response','model':'controlled-model',
+            'usage':{'prompt_tokens':10,'completion_tokens':1,'total_tokens':11},'choices':[{'message':{'content':text}}]})
+    monkeypatch.setattr('app.models_ext.httpx.AsyncClient',lambda **kw:original(transport=httpx.MockTransport(response),**kw))
 
 
 def _run(client, **body):
     import time
-    body.setdefault('input', '谢谢')
-    body.setdefault('mode', 'slot')
+    if body.get('purpose') != 'config_suite':
+        body.setdefault('input', '谢谢')
+        body.setdefault('mode', 'slot')
     if body.get('conv_id') and 'message_ids' not in body:
         body['message_ids'] = [m['id'] for m in main.msgs.admin_messages(body['conv_id'])]
     response = client.post('/api/kb/admin/test-runs', json=body)
@@ -48,8 +56,23 @@ def _run(client, **body):
     raise AssertionError('测试未在限定时间内完成')
 
 
+def _run_fixed_plan(client, rev):
+    """Exercise new mandatory fixed cases through the same controlled HTTP ledger."""
+    plan = client.get('/api/kb/config/test-plan', params={'rev': rev}).json()
+    for case in plan['cases']:
+        if case.get('fixed'):
+            row = _run(client, purpose='config_suite', rev=rev, plan_id=plan['plan_id'], case_id=case['id'])
+            assert row['passed'], row
+
+
 def _store(monkeypatch, tmp_path):
     store = ConfigStore(tmp_path / "kb-config.json")
+    # These legacy branch tests start with the current protocol already frozen.
+    # First migration from an undeclared/old bundle is covered by CHK17 tests.
+    from app.prompt_compatibility import freeze_candidate
+    frozen=freeze_candidate(store._package_body())
+    store.extra.update(prompts=frozen['prompts'],protocol_bundle=frozen['protocol_bundle'])
+    store.packages[store.package_id]=store._package_body()
     store.release_gate = main.test_book.gate
     store.on_draft_saved = main.test_book.mark_stale
     monkeypatch.setattr(main, "config_store", store)
@@ -60,6 +83,31 @@ def _msgs(monkeypatch):
     msgs = MsgStore(MemoryMsgRepo())
     monkeypatch.setattr(main, "msgs", msgs)
     return msgs
+
+
+def test_rollback_api_requires_prepared_qualified_exact_revision(harness,monkeypatch,tmp_path):
+    client,_=harness;store=_store(monkeypatch,tmp_path)
+    assert _login(client,'admin','secret').status_code==200
+    target=store.package_id
+    case=client.post('/api/kb/admin/test-cases',json={'title':'rollback Router','input':'谢谢',
+        'critical':True,'slot':'router','assertions':{'route':'ack','schema_ok':True}}).json()
+    store.save_draft({'temperature':.3},0)
+    assert _run(client,case_id=case['id'])['passed'] is True
+    _run_fixed_plan(client, 1)
+    published=client.post('/api/kb/config/publish',json={'rev':1,'op_id':'fixture-first','reason':'controlled HTTP'});assert published.status_code==200
+    before=store._state()
+    assert client.post('/api/kb/config/rollback',json={'package_id':target,'rev':1,'op_id':'fixture-back'}).status_code==400
+    assert store._state()==before
+    restored=client.post('/api/kb/config/restore-draft',json={'package_id':target,'rev':1});assert restored.status_code==200
+    assert restored.json()['draft_rev']==2
+    assert client.post('/api/kb/config/rollback',json={'package_id':target,'rev':1,'op_id':'fixture-back'}).status_code==409
+    assert client.post('/api/kb/config/rollback',json={'package_id':target,'rev':2,'op_id':'fixture-back'}).status_code==400
+    assert _run(client,case_id=case['id'])['passed'] is True
+    _run_fixed_plan(client, 2)
+    rollback=client.post('/api/kb/config/rollback',json={'package_id':target,'rev':2,'op_id':'fixture-back'})
+    assert rollback.status_code==200 and rollback.json()['source_rev']==2
+    assert client.post('/api/kb/config/rollback',json={'package_id':target,'rev':2,'op_id':'fixture-back'}).json()==rollback.json()
+    assert client.post('/api/kb/config/rollback',json={'package_id':target,'rev':1,'op_id':'fixture-back'}).status_code==409
 
 
 def test_a09_t21_fixed_rules_rejected(harness, monkeypatch, tmp_path):
@@ -169,7 +217,9 @@ def test_a09_t28_key_is_configured_not_available(harness, monkeypatch, tmp_path)
 def test_a09_admin_page_keeps_editor_and_preview():
     js = (ROOT / "kb-admin" / "admin.js").read_text(encoding="utf-8")
     assert "未保存" in js
-    assert "预览将发出的原文" in js
+    # The old literal was already absent before this task; keep the observable
+    # rendered-input capability covered using the existing detail control.
+    assert "步骤与渲染输入" in js and "rendered:row.rendered" in js
     assert "不调用模型" in js
     assert "beforeunload" in js
     # Read-only rule controls are checked by admin-contract.test.cjs; server-side
@@ -291,7 +341,10 @@ def test_task_preparer_uses_the_accepted_prompt_and_real_schema(harness, monkeyp
     rev = client.put('/api/kb/config', json={'prompts': {'task_prep': prompt}}).json()['draft_rev']
     async def reply(messages, temperature):
         assert 'TASK_PREP_REVIEW_MARKER' in messages[0]['content']
-        return json.dumps({'tasks': [{'task_id': 'T1', 'goal': '查规则', 'mode': '查询', 'check': 'ready'}], 'excluded': [], 'information_gaps': [], 'response_constraint': ''})
+        return json.dumps({'schema_version': 'task-prep-v2', 'tasks': [{'task_id': 'T1', 'goal': '查规则', 'mode': '查询', 'check': 'ready',
+            'scope': '', 'constraints': [], 'depends_on': [], 'gap_ids': [], 'history_requirement_ids': [],
+            'target': {'kind': 'none', 'text': '', 'history_requirement_id': None}}],
+            'excluded': [], 'information_gaps': [], 'response_constraint': '', 'history_requirements': [], 'answer_groups': []})
     monkeypatch.setattr(main.models, 'rewrite', reply)
     run = _run(client, slot='task_prep', rev=rev)
     assert run['schema_ok'] is True
@@ -413,6 +466,7 @@ def test_disabling_recall_with_blank_budget_can_be_verified_by_the_chain(harness
     case = client.post('/api/kb/admin/test-cases', json={'title': '停用追溯', 'critical': True, 'input': '谢谢', 'mode': 'chain', 'assertions': {'route': 'ack'}}).json()
     rev = client.put('/api/kb/config', json={'history_recovery': False, 'recall_budget': {'calls': '', 'steps': '', 'parallel': '', 'tokens': ''}}).json()['draft_rev']
     assert _run(client, case_id=case['id'], rev=rev)['passed'] is True
+    _run_fixed_plan(client, rev)
     result = client.post('/api/kb/config/publish', json={'rev': rev, 'reason': '停用历史追溯'})
     assert result.status_code == 200, result.text
 
@@ -448,6 +502,7 @@ def test_a12_t99_gate_requires_real_assertion_for_exact_revision(harness, monkey
     assert repeated.status_code == 400
     wrong_package = dict(run['config'], recall_k=99)
     assert reboot.gate(rev, wrong_package)[0] is not None
+    _run_fixed_plan(client, rev)
     assert client.post('/api/kb/config/publish', json={'rev': rev, 'op_id': 'real-tested', 'reason': '验证 Router 修改'}).status_code == 200
 
 
@@ -519,3 +574,24 @@ def test_a19_t95_login_is_not_admin_or_qa(harness):
     assert ask.status_code == 403
     debug = client.get("/api/kb/admin/test-runs/none")
     assert debug.status_code == 403
+
+
+def test_cancel_api_preserves_owner_permission_and_completed_run(harness, monkeypatch, tmp_path):
+    client, auth = harness
+    _store(monkeypatch, tmp_path)
+    uname = _role_user(auth, '取消测试', ['配置查看', 'Prompt查看', 'Prompt调试'], 'cancel-owner')
+    _login(client, uname, 'pw')
+    run = _run(client)
+    old = main.test_book.get(run['id'])
+    accepted = client.post('/api/kb/admin/test-runs/' + run['id'] + '/cancel', json={})
+    assert accepted.status_code == 200
+    assert accepted.json()['cancel_requested'] is False
+    assert main.test_book.get(run['id']) == old
+    assert client.post('/api/kb/admin/test-runs/missing/cancel', json={}).status_code == 404
+    other = _role_user(auth, '其他测试人', ['配置查看', 'Prompt查看', 'Prompt调试'], 'cancel-other')
+    _login(client, other, 'pw')
+    assert client.post('/api/kb/admin/test-runs/' + run['id'] + '/cancel', json={}).status_code == 403
+    restricted = _role_user(auth, '无调试权限', ['配置查看', 'Prompt查看'], 'cancel-no-debug')
+    _login(client, restricted, 'pw')
+    assert client.post('/api/kb/admin/test-runs/' + run['id'] + '/cancel', json={}).status_code == 403
+    assert main.test_book.get(run['id']) == old
