@@ -49,16 +49,16 @@ class QuestionInputs(InputStore):
     @staticmethod
     def public(facts):
         spans=[dict(ordinal=i,start_cp=s['start_cp'],end_cp=s['end_cp'],original=s['original'],action=s['action'],
-                    candidates=[{'term_id':c['term_id'],'text':c['text']} for c in s['candidates']])
+                    candidates=[{k:c[k] for k in ('term_id','text','label','changes') if k in c} for c in s['candidates']])
                for i,s in enumerate(facts['spans'])]
         revision=facts['revisions'][-1] if facts['revisions'] else None
         def utc(d):
             return d.isoformat()+'Z' if d else None
         return {'input_id':facts['input_id'],'conversation_id':facts['conversation_id'],'raw_text':facts['raw_text'],'client_request_id':facts['request_id'],
-                'state':facts['state'],'spans':spans,'received_at':utc(facts['received_at']),
+                'state':facts['state'],'spans':spans,'model_unavailable':facts['detection'].get('model')=='unavailable','received_at':utc(facts['received_at']),
                 'wait_started_at':utc(facts['wait_started_at']),'expires_at':utc(facts['expires_at']),
                 'displayed':any(e['kind']=='displayed' for e in facts['events']),
-                'correction_notice':correction_notice.notice(revision, facts['spans']) if facts['state'] in ('finalized','accepted') else None,
+                'correction_notice':correction_notice.notice(revision, facts['spans'], detection=facts['detection']) if facts['state'] in ('finalized','accepted') else None,
                 'revision':{k:revision[k] for k in ('input_revision_id','effective_text','source','decisions','actor_id')} if revision else None,
                 'exec_id':next((e['details'].get('exec_id') for e in facts['events'] if e['kind']=='accepted'),None),
                 'user_msg_id':facts['executions'][0]['user_msg_id'] if facts['executions'] else None}
@@ -76,10 +76,12 @@ class QuestionInputs(InputStore):
         return [dict(x,complete=True,conversation_id=conv) for x in reversed(cur.fetchall())]
 
     def _current(self, cur, conv, clear_count, *, include_accepted=False):
+        # All callers already hold the owning conversation row lock. A range lock here
+        # would also lock the gap for unrelated new conversations.
         states = ('received', 'waiting', 'finalized', 'accepted', 'expired', 'cancelled', 'abandoned') if include_accepted else ('received', 'waiting', 'finalized')
         cur.execute("SELECT i.input_id,i.state,i.expires_at FROM kb_qa_inputs i JOIN kb_qa_input_events e "
                     "ON e.input_id=i.input_id AND e.action_key='receive' WHERE i.conversation_id=%s AND i.state IN %s "
-                    "AND JSON_EXTRACT(e.details,'$.clear_count')=%s ORDER BY i.received_at DESC,e.event_no DESC LIMIT 1 FOR UPDATE",
+                    "AND JSON_EXTRACT(e.details,'$.clear_count')=%s ORDER BY i.received_at DESC,e.event_no DESC LIMIT 1",
                     (conv, states, clear_count))
         row = cur.fetchone()
         if row and row['state'] == 'waiting' and self.clock() >= row['expires_at']:
@@ -140,12 +142,29 @@ class QuestionInputs(InputStore):
             elif replace_waiting:
                 raise ValueError('原待确认问题状态已变化，请刷新后再发送')
         ident=self.receive(account,conv,request_id,raw,before_insert=guard)
-        with self.owned(account,conv,ident) as (cur,row,conversation):
-            if legacy_round:
-                self._event(cur,ident,'legacy-send','legacy_upgrade',account,{'page_round':legacy_round})
-            if row['state']=='received':
-                history=self._history(cur,conv,conversation['clear_seq']) if CONTINUATION.search(raw) else []
-                result=correction_detection.detect(lexicon,raw,conversation_id=conv,history=history)
+        # A connection-scoped lock serializes retries of this input across workers. The
+        # conversation transaction is released during inference and ownership is rechecked at freeze.
+        with self.connect() as guard_conn, guard_conn.cursor() as guard_cur:
+            # Stay below the connection read timeout on every individual wait.
+            for _ in range(8):
+                guard_cur.execute("SELECT GET_LOCK(%s, 2) AS acquired", ('kb-detect-' + ident,))
+                if guard_cur.fetchone()['acquired'] == 1:
+                    break
+            else:
+                return self.restore(account, conv, ident)
+            with self.owned(account, conv, ident) as (cur, row, conversation):
+                if legacy_round:
+                    self._event(cur,ident,'legacy-send','legacy_upgrade',account,{'page_round':legacy_round})
+                if row['state'] != 'received':
+                    return self.public(self._read(cur, ident))
+                history = self._history(cur, conv, conversation['clear_seq']) if CONTINUATION.search(raw) else []
+            result = correction_detection.detect(lexicon, raw, conversation_id=conv, history=history)
+            with self.owned(account, conv, ident) as (cur, row, _):
+                if row['state'] != 'received':
+                    return self.public(self._read(cur, ident))
+                for span in result['spans']:
+                    for candidate in span['candidates']:
+                        candidate['term_id'] = uid('option')
                 self._spans(cur,ident,raw,result['spans'])
                 detection=result['detection']
                 cur.execute('UPDATE kb_qa_inputs SET detection=%s WHERE input_id=%s',(encoded(detection),ident))
@@ -163,7 +182,7 @@ class QuestionInputs(InputStore):
                                for i,s in enumerate(result['spans'])]
                     source='auto' if any(x['action']=='auto' for x in decisions) else 'original'
                     self.finalize(cur,ident,result['preview'],source,'system',decisions,'auto-finalize')
-            return self.public(self._read(cur,ident))
+                return self.public(self._read(cur,ident))
 
     def finalize(self,cur,ident,text,source,actor,decisions,key):
         revision=uid('ir')

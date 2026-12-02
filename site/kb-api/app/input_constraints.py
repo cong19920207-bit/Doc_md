@@ -6,13 +6,14 @@ def _resolved_fragment(span, decision):
     if decision.get('action') == 'protected':
         return span.get('query_alias')
     if decision.get('action') in ('selected', 'auto'):
-        return next((c['text'] for c in span['candidates'] if c['term_id'] == decision.get('term_id')), None)
+        return next((c.get('query_text', c['text']) for c in span['candidates'] if c['term_id'] == decision.get('term_id')), None)
     return None
 
 
 def execution_text(binding):
     """Expand confirmed currency meanings only for QA. Keep the saved user wording and revision intact."""
-    if binding['source'] == 'edit' or not any(s.get('query_alias') for s in binding['spans']):
+    if binding['source'] == 'edit' or not any(s.get('query_alias') or any(
+            c.get('query_text') for c in s.get('candidates', [])) for s in binding['spans']):
         return binding['effective_text']
     parts = []
     pos = 0
@@ -34,7 +35,12 @@ def frozen_scope(binding):
         decision=decisions.get(i,{})
         if decision.get("action") in ("skipped","kept","edited") and span["action"] in ("auto","suggest") and span.get("candidates"):
             protected.append(span)
-    if not protected and binding["source"]!="edit":
+    v2 = binding.get("detection", {}).get("version") == 2
+    selected_unlisted = any(d.get("action") == "selected" and any(
+        c["term_id"] == d.get("term_id") and not c.get("lexicon_term_id")
+        for c in spans[i]["candidates"]) for i, d in decisions.items())
+    preserve_choices = v2 and (selected_unlisted or re.search(r"[BbＢｂ]", raw))
+    if not protected and not preserve_choices and binding["source"]!="edit":
         return None
     # Resolve choices into their original clauses before splitting. Equal-looking terms in different
     # clauses can therefore remain literal in one task and name a business feature in another.
@@ -87,7 +93,7 @@ def protect_tasks(prep,scope):
         if target.get('kind')=='current_input' and target.get('text') not in bound:
             return False
     constraint = prep.get('response_constraint', '')
-    if any(c['text'] in constraint and c['text'] not in scope['text']
+    if any(c.get('query_text', c['text']) in constraint and c.get('query_text', c['text']) not in scope['text']
            for span in scope['protected'] for c in span['candidates']):
         prep['response_constraint'] = ''
     return True
@@ -100,11 +106,11 @@ def protect_rewrite(rewrite,scope,effective):
     filtered=list(rewrite.get('named_feature_ids') or [])
     for span in scope['protected']:
         for candidate in span['candidates']:
-            if candidate['text'] not in effective:
-                denied=set(candidate.get('feature_ids') or [candidate['term_id']])
+            if candidate.get('query_text', candidate['text']) not in effective:
+                denied=set(candidate.get('feature_ids') or [candidate.get('lexicon_term_id', candidate['term_id'])])
                 filtered=[key for key in filtered if key not in denied]
     guarded=dict(rewrite,rewrite_query=effective,named_feature_ids=filtered)
-    if any(c['text'] in (guarded.get('response_constraint') or '') and c['text'] not in effective
+    if any(c.get('query_text', c['text']) in (guarded.get('response_constraint') or '') and c.get('query_text', c['text']) not in effective
            for span in scope['protected'] for c in span['candidates']):
         guarded['response_constraint'] = ''
     if 'standalone_query' in guarded:

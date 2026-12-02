@@ -20,6 +20,8 @@ def questions(harness,tmp_path,monkeypatch):
     if not os.environ.get('KB_CORRECTION_MYSQL_TEST_DATABASE'):
         pytest.skip('requires dedicated MySQL')
     assert settings.MYSQL_DATABASE.startswith('correction_test_') and settings.MYSQL_HOST=='127.0.0.1'
+    from app import correction_model
+    monkeypatch.setattr(correction_model, 'inspect', lambda raw: ('completed', []))
     client,auth=harness
     main.inputs.ensure_schema()
     monkeypatch.setattr(main.lexicon,'path',tmp_path/'lexicon.sqlite')
@@ -168,7 +170,7 @@ def test_decisions_race_retry_failure_and_revocation(questions,monkeypatch):
                            json=dict(mode=mode,action_id=key,**kwargs))
     for mode,expected in [('edit','自行更正'),('original',LONG),('cancel',None),('confirm',LONG.replace('卷','券').replace('需要虫子','需要充值'))]:
         card=send(a,conv,LONG).json()
-        args={'text':'自行更正'} if mode=='edit' else {'choices':{'1':'recharge'}} if mode=='confirm' else {}
+        args={'text':'自行更正'} if mode=='edit' else {'choices':{'1':card['spans'][1]['candidates'][0]['term_id']}} if mode=='confirm' else {}
         reply=decide(a,card,mode,'one',**args).json()
         if expected is None:
             assert reply['revision'] is None and reply['state']=='cancelled'
@@ -179,8 +181,8 @@ def test_decisions_race_retry_failure_and_revocation(questions,monkeypatch):
     card=send(a,conv,raw).json()
     targets=[s for s in card['spans'] if s['action']=='suggest']
     assert [(s['start_cp'],s['end_cp']) for s in targets]==[(8,10),(21,23)]
-    choices={str(targets[0]['ordinal']):'keep',str(targets[1]['ordinal']):'recharge'}
-    other=dict(choices);other[str(targets[0]['ordinal'])]='recharge';other[str(targets[1]['ordinal'])]='skip'
+    choices={str(targets[0]['ordinal']):'keep',str(targets[1]['ordinal']):targets[1]['candidates'][0]['term_id']}
+    other=dict(choices);other[str(targets[0]['ordinal'])]=targets[0]['candidates'][0]['term_id'];other[str(targets[1]['ordinal'])]='skip'
     with ThreadPoolExecutor(2) as pool:
         results=[f.result().json() for f in [pool.submit(decide,a,card,'confirm','a',choices=choices),pool.submit(decide,b,card,'confirm','b',choices=other)]]
     win=results[0]['revision']

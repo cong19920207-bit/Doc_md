@@ -102,7 +102,7 @@ def test_protection_overlap_and_no_recursive_replacement(tmp_path):
     assert match('VIP体验卷',v)['spans'][0]['action']=='suggest'
 
 
-def test_codepoints_and_maximum_choices(tmp_path):
+def test_codepoints_and_all_choices(tmp_path):
     _,b=fixtures(tmp_path)
     v=b['vocabulary']
     for i in range(4):
@@ -112,7 +112,7 @@ def test_codepoints_and_maximum_choices(tmp_path):
     raw='😀ＡＢＣ，ＶＩＰ等级8级需要虫子多少美金'
     spans=match(raw,v)['spans']
     assert [(s['start_cp'],s['end_cp'],s['original']) for s in spans]==[(1,4,'ＡＢＣ'),(14,16,'虫子')]
-    assert [[c['text'] for c in s['candidates']] for s in spans]==[['备选3','备选2','备选1'],['充值']]
+    assert [[c['text'] for c in s['candidates']] for s in spans]==[['备选3','备选2','备选1','备选0'],['充值']]
 
 
 def test_only_relevant_three_complete_same_conversation_turns(tmp_path):

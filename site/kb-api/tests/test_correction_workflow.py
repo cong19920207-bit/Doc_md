@@ -62,6 +62,13 @@ def flow(questions,monkeypatch):
         received=send(client,conv,raw).json()
         base='/api/kb/conversations/'+conv+'/inputs/'+received['input_id']
         if decision:
+            choices = dict(decision.get('choices', {}))
+            for ordinal, wanted in choices.items():
+                if wanted in ('recharge', '金币'):
+                    label = '充值' if wanted == 'recharge' else '按金币理解'
+                    choices[ordinal] = next(c['term_id'] for c in received['spans'][int(ordinal)]['candidates']
+                                            if c.get('label', c['text']) == label)
+            decision = dict(decision, choices=choices)
             received=client.post(base+'/decision',json=dict(decision,action_id=uuid4().hex)).json()
         prep.replies.append(_prep_json([_task('T'+str(i+1),v) for i,v in enumerate(goals)]))
         key=received['revision']['input_revision_id']
@@ -78,10 +85,10 @@ def flow(questions,monkeypatch):
 ])
 def test_coin_alias_in_question_and_retrieval(flow, raw, query):
     f = flow
-    card, run = f.ask(raw, [query])
-    assert card['state'] == 'finalized' and card['correction_notice'] is None
+    card, run = f.ask(raw, [query], {'mode':'confirm','choices':{'0':'金币'}})
+    assert card['state'] == 'finalized' and '金币' in card['correction_notice']
     assert card['raw_text'] == card['revision']['effective_text'] == raw
-    assert [(s['start_cp'], s['original'], s['action']) for s in card['spans']] == [(len(raw) - 1, 'B', 'keep')]
+    assert [(s['start_cp'], s['original'], s['action']) for s in card['spans']] == [(len(raw) - 1, 'B', 'suggest')]
     assert run['exec_state'] == 'completed'
     assert f.messages.get_by_ids(f.conv, [run['user_msg_id']])[0]['content'] == raw
     assert query in f.route.seen[-1][-1]['content'] and query in f.prep.seen[-1][-1]['content']

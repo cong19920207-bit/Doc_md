@@ -74,9 +74,9 @@ async function run(){
     await option('充值').press('ArrowRight');
     assert.equal(await activeOffset(),8);
     await option('充值').press('ArrowDown');
-    assert.ok(await option('保留原词').evaluate(b=>b===document.activeElement));
+    assert.ok(await option('保留原文').evaluate(b=>b===document.activeElement));
     assert.equal(await choices.locator('[aria-current]').count(),0);
-    await option('保留原词').press('ArrowUp');
+    await option('保留原文').press('ArrowUp');
     assert.ok(await option('充值').evaluate(b=>b===document.activeElement));
     await card.getByText('1/2',{exact:true}).waitFor();
     await option('充值').press('Enter');
@@ -87,19 +87,19 @@ async function run(){
     await card.getByRole('button',{name:'上一处'}).click();
     assert.equal(await option('充值').getAttribute('aria-current'),'true');
     await option('充值').press('ArrowDown');
-    await option('保留原词').press('ArrowRight');
-    await option('保留原词').click();
+    await option('保留原文').press('ArrowRight');
+    await option('保留原文').click();
     assert.equal(await card.locator('[data-input-preview]').innerText(),raw.replace('虫子','充值'));
     assert.equal(await card.locator('[data-input-preview] .qa-card-change').innerText(),'充值');
     assert.equal(await preview.getByRole('button').count(),2);
     await word(2,'虫子').press('Enter');
     assert.equal(await activeOffset(),21);
-    assert.equal(await option('保留原词').getAttribute('aria-current'),'true');
+    assert.equal(await option('保留原文').getAttribute('aria-current'),'true');
     await option('充值').click();
     assert.equal(await preview.innerText(),raw.replaceAll('虫子','充值'));
     await word(2,'充值').click();
     assert.equal(await activeOffset(),21);
-    await option('保留原词').press('Space');
+    await option('保留原文').press('Space');
     assert.equal(await preview.innerText(),raw.replace('虫子','充值'));
     const waiting=await (await ctx.request.get('/api/kb/conversations/'+sourceConv+'/inputs/'+id)).json();
     assert.equal(waiting.state,'waiting');assert.ok(!waiting.exec_id && !waiting.revision);
@@ -138,7 +138,7 @@ async function run(){
     await transcript.evaluate(el=>{el.scrollTop=0;});
     assert.equal(await transcript.evaluate(el=>el.scrollTop),0);
     assert.deepEqual(await card.boundingBox(),atBottom);
-    await option('保留原词').click();
+    await option('保留原文').click();
     assert.equal(await transcript.evaluate(el=>el.scrollTop),0);
     await more('取消本题');await card.getByText('本题已取消').waitFor();
     async function fresh(raw) {
@@ -148,17 +148,18 @@ async function run(){
       await choices.waitFor();
     }
     await fresh('选词甲，VIP8需要虫子多少美金');
-    assert.deepEqual(await choices.getByRole('button',{name:/合成候选/}).evaluateAll(rows=>rows.map(r=>r.getAttribute('aria-label'))),['合成候选3','合成候选2','合成候选1']);
+    assert.deepEqual(await choices.getByRole('button',{name:/合成候选/}).evaluateAll(rows=>rows.map(r=>r.getAttribute('aria-label'))),['合成候选丁','合成候选丙','合成候选乙','合成候选甲']);
     await page.setViewportSize({width:320,height:568});
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await verifyOptionLayout();
+    await card.locator('footer').scrollIntoViewIfNeeded();
     const smallFooter=await card.locator('footer').boundingBox();
     assert.ok(smallFooter.y>=0 && smallFooter.y+smallFooter.height<=568);
-    await choices.getByRole('button').first().press('4');
+    await choices.getByRole('button').first().press('5');
     await card.getByText('2/2',{exact:true}).waitFor();
     assert.equal(await option('充值').count(),1);
-    await option('保留原词').click();
+    await option('保留原文').click();
     assert.equal(await card.locator('[data-input-preview]').innerText(),'选词甲，VIP8需要虫子多少美金');
     const keptSecond=word(2,'虫子');
     for (const b of [word(1,'选词甲'),keptSecond,card.getByRole('button',{name:'确认整句并继续'})]) {
@@ -167,14 +168,14 @@ async function run(){
       assert.ok(bounds.y>=0 && bounds.y+bounds.height<=568);
     }
     await word(1,'选词甲').click();
-    await option('合成候选2').click();
-    assert.equal(await preview.innerText(),'合成候选2，VIP8需要虫子多少美金');
+    await option('合成候选丙').click();
+    assert.equal(await preview.innerText(),'合成候选丙，VIP8需要虫子多少美金');
     await keptSecond.click();
     await card.getByText('2/2',{exact:true}).waitFor();
     assert.equal(await original.locator('mark').innerText(),'虫子');
-    await option('保留原词').click();
-    await word(1,'合成候选2').click();
-    await option('保留原词').click();
+    await option('保留原文').click();
+    await word(1,'合成候选丙').click();
+    await option('保留原文').click();
     assert.equal(await preview.innerText(),'选词甲，VIP8需要虫子多少美金');
     await page.setViewportSize({width:1280,height:850});
     async function confirm() {
@@ -191,7 +192,7 @@ async function run(){
     const twoTypos='VIP8要冲直多少钱，VIP9要充职多少钱？';
     await fresh(twoTypos);
     await option('充值').click();
-    await option('保留原词').click();
+    await option('保留原文').click();
     assert.equal(await preview.innerText(),'VIP8要充值多少钱，VIP9要充职多少钱？');
     const editWrites=writes.length;
     page.on('request',watch);
@@ -206,9 +207,9 @@ async function run(){
     await card.getByRole('button',{name:'收起确认卡'}).click();
     await card.getByRole('button',{name:'继续处理待确认问句'}).click();
     await card.getByText('1/2',{exact:true}).waitFor();
-    await option('保留原词').hover();
+    await option('保留原文').hover();
     await capture(card,'只改第一处-重选');
-    await option('保留原词').click();
+    await option('保留原文').click();
     assert.equal(await preview.innerText(),twoTypos);
     assert.equal(await word(1,'冲直').count(),1);
     assert.equal(await word(2,'充职').count(),1);
@@ -231,7 +232,7 @@ async function run(){
     assert.deepEqual(confirmedWords(both),['selected','selected']);
     await checkNotice(/按你的选择.*冲直.*充值.*按你的选择.*充职.*充值/u);
     await fresh(twoTypos);
-    await option('保留原词').click();
+    await option('保留原文').click();
     await card.getByText('2/2',{exact:true}).waitFor();
     await card.getByRole('heading',{name:'你说的「充职」是指哪个词？'}).waitFor();
     await capture(card,'第二处-充职');
@@ -239,7 +240,7 @@ async function run(){
     await card.getByRole('button',{name:'继续处理待确认问句'}).click();
     await card.getByText('2/2',{exact:true}).waitFor();
     await card.getByRole('button',{name:'上一处'}).click();
-    assert.equal(await option('保留原词').getAttribute('aria-current'),'true');
+    assert.equal(await option('保留原文').getAttribute('aria-current'),'true');
     await card.getByRole('button',{name:'查看下一处'}).click();
     assert.equal(await card.getByRole('button',{name:/^(下一处|预览整句)$/}).count(),0);
     await option('充值').press('Space');
@@ -262,7 +263,7 @@ async function run(){
     assert.equal(edited.revision.effective_text,'VIP8的积分门槛是什么？');
     await checkNotice(/用户自行编辑.*积分门槛/u);
     const long='VIP体验卷怎么领，VIP等级8级需要虫子多少美金，VIP8头像里的虫子是什么？';
-    await fresh(long);await option('保留原词').click();
+    await fresh(long);await option('保留原文').click();
     assert.deepEqual(await preview.getByRole('button').allTextContents(),['虫子']);
     assert.equal((await confirm()).revision.effective_text,long.replace('体验卷','体验券'));
     await checkNotice(/已自动修正.*VIP体验券/u);
@@ -316,8 +317,8 @@ async function run(){
     await card.getByRole('button',{name:'继续处理待确认问句'}).click();
     assert.equal(await card.locator('[data-input-preview]').innerText(),example);
     await word(1,'虫子').click();
-    assert.equal(await option('保留原词').getAttribute('aria-current'),'true');
-    await option('保留原词').press('1');
+    assert.equal(await option('保留原文').getAttribute('aria-current'),'true');
+    await option('保留原文').press('1');
     assert.equal(await card.locator('[data-input-preview]').innerText(),example.replace('虫子','充值'));
     await word(1,'充值').click();
     assert.equal(await option('充值').getAttribute('aria-current'),'true');

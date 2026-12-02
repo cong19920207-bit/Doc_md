@@ -1,0 +1,1366 @@
+{
+  "experiment": "逐句配对，仅增加每句具体词库候选，无候选时输入逐字一致",
+  "methods": {
+    "blind": "既存 69 条逐句原文深度实测，不含词库候选",
+    "visible": "新增 69 条独立、逐句的 DeepSeek 请求，有命中时追加原句字符范围与候选"
+  },
+  "rules": [
+    "词库的 B→金币是检索含义。B 的卡列出按金币理解、保留原义。其他与保留原义同项，不确定表示弃答。",
+    "模型给 B 的标签数不匹配时不猜落点，仍接纳词库可定位的候选。无可操作建议时，保留原文。",
+    "非空的具体建议才产生模拟词卡，保留原词是每张卡的固定选项。错误选项统计针对额外的具体建议，另外记录明确但错误的其他判断。",
+    "同原句位置、采用后文字相同的建议合并来源。库外词允许上卡；已有已审核自动规则按原样生效，等效建议不产生额外词卡。",
+    "覆盖指预设正确选项可选，或本应保留时原文可达。没有正确改法时，保留原词不算补回。测试预期仅用于生成候选之后的评分。"
+  ],
+  "summary": {
+    "blind": {
+      "B": {
+        "positions": 72,
+        "coin_targets": 41,
+        "coin_covered": 41,
+        "model_only_correct": 15,
+        "both_correct": 24,
+        "lexicon_only_correct": 2,
+        "cards": 46,
+        "all_sentences_covered": 56
+      },
+      "words": {
+        "target_counts": {
+          "库外": 14,
+          "库内待确认": 1,
+          "已审核自动": 1
+        },
+        "coverage": {
+          "库外": 11,
+          "库内待确认": 1,
+          "已审核自动": 1
+        },
+        "cards": 14,
+        "automatic": 1,
+        "all_sentences_covered": 10
+      },
+      "requested_focus": {
+        "covered": 52,
+        "total": 55
+      },
+      "all_required_confirmation_positions": {
+        "covered": 53,
+        "total": 56
+      },
+      "all_expected_positions_including_auto": {
+        "covered": 54,
+        "total": 57
+      },
+      "all_expected_outcomes_reachable_sentences": 66,
+      "sentences_covered_without_extra_options": 61,
+      "cards_count": 60,
+      "cards_with_correct_choice_including_keep": 58,
+      "wrong_substantive_options": [
+        {
+          "case": "B25",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "词库"
+          ]
+        },
+        {
+          "case": "B43",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "词库"
+          ]
+        },
+        {
+          "case": "B44",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "词库"
+          ]
+        },
+        {
+          "case": "B46",
+          "position": 2,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "LLM"
+          ]
+        },
+        {
+          "case": "B47",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "LLM"
+          ]
+        },
+        {
+          "case": "W12",
+          "start_cp": 8,
+          "original": "冲置",
+          "wrong": "充值",
+          "sources": [
+            "LLM",
+            "词库"
+          ]
+        },
+        {
+          "case": "W13",
+          "start_cp": 13,
+          "original": "坐驾",
+          "wrong": "坐骑",
+          "sources": [
+            "LLM"
+          ]
+        }
+      ],
+      "cards_with_wrong_substantive_option": 7,
+      "missing_word_targets": [
+        [
+          "W04",
+          "亮号",
+          "靓号"
+        ],
+        [
+          "W12",
+          "冲置",
+          "重置"
+        ],
+        [
+          "W13",
+          "坐驾",
+          "座驾"
+        ]
+      ],
+      "missing_word_positions_without_card": [
+        [
+          "W04",
+          "亮号"
+        ]
+      ],
+      "B_model_outputs_with_wrong_length": [
+        "B33",
+        "B35",
+        "B37"
+      ],
+      "B_explicit_other_on_expected_coin": [
+        [
+          "B21",
+          1
+        ]
+      ]
+    },
+    "visible": {
+      "B": {
+        "positions": 72,
+        "coin_targets": 41,
+        "coin_covered": 40,
+        "model_only_correct": 14,
+        "both_correct": 24,
+        "lexicon_only_correct": 2,
+        "cards": 46,
+        "all_sentences_covered": 55
+      },
+      "words": {
+        "target_counts": {
+          "库外": 14,
+          "库内待确认": 1,
+          "已审核自动": 1
+        },
+        "coverage": {
+          "库外": 11,
+          "库内待确认": 1,
+          "已审核自动": 1
+        },
+        "cards": 14,
+        "automatic": 1,
+        "all_sentences_covered": 10
+      },
+      "requested_focus": {
+        "covered": 51,
+        "total": 55
+      },
+      "all_required_confirmation_positions": {
+        "covered": 52,
+        "total": 56
+      },
+      "all_expected_positions_including_auto": {
+        "covered": 53,
+        "total": 57
+      },
+      "all_expected_outcomes_reachable_sentences": 65,
+      "sentences_covered_without_extra_options": 59,
+      "cards_count": 60,
+      "cards_with_correct_choice_including_keep": 58,
+      "wrong_substantive_options": [
+        {
+          "case": "B25",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "词库"
+          ]
+        },
+        {
+          "case": "B43",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "LLM",
+            "词库"
+          ]
+        },
+        {
+          "case": "B44",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "词库"
+          ]
+        },
+        {
+          "case": "B46",
+          "position": 2,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "LLM"
+          ]
+        },
+        {
+          "case": "B47",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "LLM"
+          ]
+        },
+        {
+          "case": "B48",
+          "position": 1,
+          "original": "B",
+          "wrong": "金币",
+          "sources": [
+            "LLM"
+          ]
+        },
+        {
+          "case": "W12",
+          "start_cp": 8,
+          "original": "冲置",
+          "wrong": "充值",
+          "sources": [
+            "LLM",
+            "词库"
+          ]
+        },
+        {
+          "case": "W13",
+          "start_cp": 13,
+          "original": "坐驾",
+          "wrong": "坐骑",
+          "sources": [
+            "LLM"
+          ]
+        }
+      ],
+      "cards_with_wrong_substantive_option": 8,
+      "missing_word_targets": [
+        [
+          "W04",
+          "亮号",
+          "靓号"
+        ],
+        [
+          "W12",
+          "冲置",
+          "重置"
+        ],
+        [
+          "W13",
+          "坐驾",
+          "座驾"
+        ]
+      ],
+      "missing_word_positions_without_card": [
+        [
+          "W04",
+          "亮号"
+        ]
+      ],
+      "B_model_outputs_with_wrong_length": [
+        "B33",
+        "B35",
+        "B56"
+      ],
+      "B_explicit_other_on_expected_coin": []
+    }
+  },
+  "subgroups": {
+    "has_hints": {
+      "n": 29,
+      "case_ids": [
+        "B01",
+        "B02",
+        "B03",
+        "B06",
+        "B07",
+        "B11",
+        "B12",
+        "B15",
+        "B16",
+        "B17",
+        "B18",
+        "B21",
+        "B24",
+        "B25",
+        "B26",
+        "B27",
+        "B30",
+        "B43",
+        "B44",
+        "B48",
+        "B51",
+        "B52",
+        "B53",
+        "B54",
+        "B55",
+        "B56",
+        "W11",
+        "W12",
+        "W13"
+      ],
+      "model_output_differences": [
+        "B03",
+        "B21",
+        "B43",
+        "B48",
+        "B56",
+        "W11",
+        "W13"
+      ],
+      "summary": {
+        "blind": {
+          "B": {
+            "positions": 39,
+            "coin_targets": 29,
+            "coin_covered": 29,
+            "model_only_correct": 3,
+            "both_correct": 24,
+            "lexicon_only_correct": 2,
+            "cards": 32,
+            "all_sentences_covered": 26
+          },
+          "words": {
+            "target_counts": {
+              "库外": 3,
+              "库内待确认": 1,
+              "已审核自动": 1
+            },
+            "coverage": {
+              "库外": 1,
+              "库内待确认": 1,
+              "已审核自动": 1
+            },
+            "cards": 4,
+            "automatic": 1,
+            "all_sentences_covered": 1
+          },
+          "requested_focus": {
+            "covered": 30,
+            "total": 32
+          },
+          "all_required_confirmation_positions": {
+            "covered": 31,
+            "total": 33
+          },
+          "all_expected_positions_including_auto": {
+            "covered": 32,
+            "total": 34
+          },
+          "all_expected_outcomes_reachable_sentences": 27,
+          "sentences_covered_without_extra_options": 24,
+          "cards_count": 36,
+          "cards_with_correct_choice_including_keep": 34,
+          "wrong_substantive_options": [
+            {
+              "case": "B25",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "词库"
+              ]
+            },
+            {
+              "case": "B43",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "词库"
+              ]
+            },
+            {
+              "case": "B44",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "词库"
+              ]
+            },
+            {
+              "case": "W12",
+              "start_cp": 8,
+              "original": "冲置",
+              "wrong": "充值",
+              "sources": [
+                "LLM",
+                "词库"
+              ]
+            },
+            {
+              "case": "W13",
+              "start_cp": 13,
+              "original": "坐驾",
+              "wrong": "坐骑",
+              "sources": [
+                "LLM"
+              ]
+            }
+          ],
+          "cards_with_wrong_substantive_option": 5,
+          "missing_word_targets": [
+            [
+              "W12",
+              "冲置",
+              "重置"
+            ],
+            [
+              "W13",
+              "坐驾",
+              "座驾"
+            ]
+          ],
+          "missing_word_positions_without_card": [],
+          "B_model_outputs_with_wrong_length": [],
+          "B_explicit_other_on_expected_coin": [
+            [
+              "B21",
+              1
+            ]
+          ]
+        },
+        "visible": {
+          "B": {
+            "positions": 39,
+            "coin_targets": 29,
+            "coin_covered": 28,
+            "model_only_correct": 2,
+            "both_correct": 24,
+            "lexicon_only_correct": 2,
+            "cards": 32,
+            "all_sentences_covered": 25
+          },
+          "words": {
+            "target_counts": {
+              "库外": 3,
+              "库内待确认": 1,
+              "已审核自动": 1
+            },
+            "coverage": {
+              "库外": 1,
+              "库内待确认": 1,
+              "已审核自动": 1
+            },
+            "cards": 4,
+            "automatic": 1,
+            "all_sentences_covered": 1
+          },
+          "requested_focus": {
+            "covered": 29,
+            "total": 32
+          },
+          "all_required_confirmation_positions": {
+            "covered": 30,
+            "total": 33
+          },
+          "all_expected_positions_including_auto": {
+            "covered": 31,
+            "total": 34
+          },
+          "all_expected_outcomes_reachable_sentences": 26,
+          "sentences_covered_without_extra_options": 22,
+          "cards_count": 36,
+          "cards_with_correct_choice_including_keep": 34,
+          "wrong_substantive_options": [
+            {
+              "case": "B25",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "词库"
+              ]
+            },
+            {
+              "case": "B43",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "LLM",
+                "词库"
+              ]
+            },
+            {
+              "case": "B44",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "词库"
+              ]
+            },
+            {
+              "case": "B48",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "LLM"
+              ]
+            },
+            {
+              "case": "W12",
+              "start_cp": 8,
+              "original": "冲置",
+              "wrong": "充值",
+              "sources": [
+                "LLM",
+                "词库"
+              ]
+            },
+            {
+              "case": "W13",
+              "start_cp": 13,
+              "original": "坐驾",
+              "wrong": "坐骑",
+              "sources": [
+                "LLM"
+              ]
+            }
+          ],
+          "cards_with_wrong_substantive_option": 6,
+          "missing_word_targets": [
+            [
+              "W12",
+              "冲置",
+              "重置"
+            ],
+            [
+              "W13",
+              "坐驾",
+              "座驾"
+            ]
+          ],
+          "missing_word_positions_without_card": [],
+          "B_model_outputs_with_wrong_length": [
+            "B56"
+          ],
+          "B_explicit_other_on_expected_coin": []
+        }
+      }
+    },
+    "unchanged_input": {
+      "n": 40,
+      "case_ids": [
+        "B04",
+        "B05",
+        "B08",
+        "B09",
+        "B10",
+        "B13",
+        "B14",
+        "B19",
+        "B20",
+        "B22",
+        "B23",
+        "B28",
+        "B29",
+        "B31",
+        "B32",
+        "B33",
+        "B34",
+        "B35",
+        "B36",
+        "B37",
+        "B38",
+        "B39",
+        "B40",
+        "B41",
+        "B42",
+        "B45",
+        "B46",
+        "B47",
+        "B49",
+        "B50",
+        "W01",
+        "W02",
+        "W03",
+        "W04",
+        "W05",
+        "W06",
+        "W07",
+        "W08",
+        "W09",
+        "W10"
+      ],
+      "model_output_differences": [
+        "B37"
+      ],
+      "summary": {
+        "blind": {
+          "B": {
+            "positions": 33,
+            "coin_targets": 12,
+            "coin_covered": 12,
+            "model_only_correct": 12,
+            "both_correct": 0,
+            "lexicon_only_correct": 0,
+            "cards": 14,
+            "all_sentences_covered": 30
+          },
+          "words": {
+            "target_counts": {
+              "库外": 11
+            },
+            "coverage": {
+              "库外": 10
+            },
+            "cards": 10,
+            "automatic": 0,
+            "all_sentences_covered": 9
+          },
+          "requested_focus": {
+            "covered": 22,
+            "total": 23
+          },
+          "all_required_confirmation_positions": {
+            "covered": 22,
+            "total": 23
+          },
+          "all_expected_positions_including_auto": {
+            "covered": 22,
+            "total": 23
+          },
+          "all_expected_outcomes_reachable_sentences": 39,
+          "sentences_covered_without_extra_options": 37,
+          "cards_count": 24,
+          "cards_with_correct_choice_including_keep": 24,
+          "wrong_substantive_options": [
+            {
+              "case": "B46",
+              "position": 2,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "LLM"
+              ]
+            },
+            {
+              "case": "B47",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "LLM"
+              ]
+            }
+          ],
+          "cards_with_wrong_substantive_option": 2,
+          "missing_word_targets": [
+            [
+              "W04",
+              "亮号",
+              "靓号"
+            ]
+          ],
+          "missing_word_positions_without_card": [
+            [
+              "W04",
+              "亮号"
+            ]
+          ],
+          "B_model_outputs_with_wrong_length": [
+            "B33",
+            "B35",
+            "B37"
+          ],
+          "B_explicit_other_on_expected_coin": []
+        },
+        "visible": {
+          "B": {
+            "positions": 33,
+            "coin_targets": 12,
+            "coin_covered": 12,
+            "model_only_correct": 12,
+            "both_correct": 0,
+            "lexicon_only_correct": 0,
+            "cards": 14,
+            "all_sentences_covered": 30
+          },
+          "words": {
+            "target_counts": {
+              "库外": 11
+            },
+            "coverage": {
+              "库外": 10
+            },
+            "cards": 10,
+            "automatic": 0,
+            "all_sentences_covered": 9
+          },
+          "requested_focus": {
+            "covered": 22,
+            "total": 23
+          },
+          "all_required_confirmation_positions": {
+            "covered": 22,
+            "total": 23
+          },
+          "all_expected_positions_including_auto": {
+            "covered": 22,
+            "total": 23
+          },
+          "all_expected_outcomes_reachable_sentences": 39,
+          "sentences_covered_without_extra_options": 37,
+          "cards_count": 24,
+          "cards_with_correct_choice_including_keep": 24,
+          "wrong_substantive_options": [
+            {
+              "case": "B46",
+              "position": 2,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "LLM"
+              ]
+            },
+            {
+              "case": "B47",
+              "position": 1,
+              "original": "B",
+              "wrong": "金币",
+              "sources": [
+                "LLM"
+              ]
+            }
+          ],
+          "cards_with_wrong_substantive_option": 2,
+          "missing_word_targets": [
+            [
+              "W04",
+              "亮号",
+              "靓号"
+            ]
+          ],
+          "missing_word_positions_without_card": [
+            [
+              "W04",
+              "亮号"
+            ]
+          ],
+          "B_model_outputs_with_wrong_length": [
+            "B33",
+            "B35"
+          ],
+          "B_explicit_other_on_expected_coin": []
+        }
+      }
+    }
+  },
+  "whole_sentence_paired_difference": {
+    "gained": [],
+    "lost": [
+      "B56"
+    ]
+  },
+  "scoring_scope": {
+    "coin": "56 条 B 用例只标注每处 B 的金币含义。其他字词及业务答案没有评分预期。",
+    "words": "13 条库外问句含 14 处库外目标，另核对 W11 的库内待确认项和 W13 的已审核自动项。"
+  },
+  "public_scope": "69 条合成用例及两种方法的统计汇总。逐次模型调用和浏览器记录保存在本地。",
+  "cases": [
+    {
+      "case": "B01",
+      "kind": "coin",
+      "raw": "到VIP8需要冲值多少B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B02",
+      "kind": "coin",
+      "raw": "我昨天充了100B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B03",
+      "kind": "coin",
+      "raw": "充值10美元能拿多少B？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B04",
+      "kind": "coin",
+      "raw": "升到VIP8总共要充满多少B？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B05",
+      "kind": "coin",
+      "raw": "首充6元能得到多少B？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B06",
+      "kind": "coin",
+      "raw": "钱包里还剩多少B？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B07",
+      "kind": "coin",
+      "raw": "这笔充值退回了80B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B08",
+      "kind": "coin",
+      "raw": "我的金币钱包余额：300B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B09",
+      "kind": "coin",
+      "raw": "钱包里现在一共有多少B？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B10",
+      "kind": "coin",
+      "raw": "充值失败退还的50B到账了吗？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B11",
+      "kind": "coin",
+      "raw": "买这个礼物要多少B？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B12",
+      "kind": "coin",
+      "raw": "送这份礼物扣了20B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B13",
+      "kind": "coin",
+      "raw": "商城里的头像框标价99B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B14",
+      "kind": "coin",
+      "raw": "这件礼物的价格是300B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B15",
+      "kind": "coin",
+      "raw": "买这个座驾需要支付多少B？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B16",
+      "kind": "coin",
+      "raw": "币商给我转了100B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B17",
+      "kind": "coin",
+      "raw": "钱包到账200B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B18",
+      "kind": "coin",
+      "raw": "充值返还了50B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B19",
+      "kind": "coin",
+      "raw": "邀请奖励写着可得50B，会发到金币钱包吗？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B20",
+      "kind": "coin",
+      "raw": "从金币钱包转给好友30B怎么查记录？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B21",
+      "kind": "coin",
+      "raw": "100B能换多少美元？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B22",
+      "kind": "coin",
+      "raw": "1美元等于多少B，会进金币钱包吗？",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B23",
+      "kind": "coin",
+      "raw": "充了多少BTC？",
+      "expected": []
+    },
+    {
+      "case": "B24",
+      "kind": "coin",
+      "raw": "支付100BRL能拿多少B？",
+      "expected": [
+        2
+      ]
+    },
+    {
+      "case": "B25",
+      "kind": "coin",
+      "raw": "公司估值还剩2B（十亿美元）",
+      "expected": []
+    },
+    {
+      "case": "B26",
+      "kind": "coin",
+      "raw": "充值１２０ｂ",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B27",
+      "kind": "coin",
+      "raw": "充值 1.5 万 Ｂ",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B28",
+      "kind": "coin",
+      "raw": "充值1,000B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B29",
+      "kind": "coin",
+      "raw": "充值1万2千B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B30",
+      "kind": "coin",
+      "raw": "充了十万B",
+      "expected": [
+        1
+      ]
+    },
+    {
+      "case": "B31",
+      "kind": "coin",
+      "raw": "B用户充了多少钱？",
+      "expected": []
+    },
+    {
+      "case": "B32",
+      "kind": "coin",
+      "raw": "用户B给A充了100元",
+      "expected": []
+    },
+    {
+      "case": "B33",
+      "kind": "coin",
+      "raw": "A给B转了100元",
+      "expected": []
+    },
+    {
+      "case": "B34",
+      "kind": "coin",
+      "raw": "这笔退款应该退给B还是A？",
+      "expected": []
+    },
+    {
+      "case": "B35",
+      "kind": "coin",
+      "raw": "A和B的金币余额分别是多少？",
+      "expected": []
+    },
+    {
+      "case": "B36",
+      "kind": "coin",
+      "raw": "充值套餐B多少钱？",
+      "expected": []
+    },
+    {
+      "case": "B37",
+      "kind": "coin",
+      "raw": "充值活动的A/B测试里，B组留存怎么样？",
+      "expected": []
+    },
+    {
+      "case": "B38",
+      "kind": "coin",
+      "raw": "订单PAY-B100充值成功了吗？",
+      "expected": []
+    },
+    {
+      "case": "B39",
+      "kind": "coin",
+      "raw": "B站会员充值多少钱？",
+      "expected": []
+    },
+    {
+      "case": "B40",
+      "kind": "coin",
+      "raw": "B端商户支付后怎么查单？",
+      "expected": []
+    },
+    {
+      "case": "B41",
+      "kind": "coin",
+      "raw": "充值页面的文件大小为100B",
+      "expected": []
+    },
+    {
+      "case": "B42",
+      "kind": "coin",
+      "raw": "服务器内存还剩100B",
+      "expected": []
+    },
+    {
+      "case": "B43",
+      "kind": "coin",
+      "raw": "缓存还剩100B",
+      "expected": []
+    },
+    {
+      "case": "B44",
+      "kind": "coin",
+      "raw": "下载速度还剩100B/s",
+      "expected": []
+    },
+    {
+      "case": "B45",
+      "kind": "coin",
+      "raw": "商城图片从2MB压缩到了100KB",
+      "expected": []
+    },
+    {
+      "case": "B46",
+      "kind": "coin",
+      "raw": "逐字查找「B用户冲了多少B」",
+      "expected": []
+    },
+    {
+      "case": "B47",
+      "kind": "coin",
+      "raw": "日志里的代码是`充值100B`",
+      "expected": []
+    },
+    {
+      "case": "B48",
+      "kind": "coin",
+      "raw": "他说“充了100B”，我自己充了20B",
+      "expected": [
+        2
+      ]
+    },
+    {
+      "case": "B49",
+      "kind": "coin",
+      "raw": "B是什么意思？",
+      "expected": []
+    },
+    {
+      "case": "B50",
+      "kind": "coin",
+      "raw": "订单里单独写了个B",
+      "expected": []
+    },
+    {
+      "case": "B51",
+      "kind": "coin",
+      "raw": "B用户冲了多少B",
+      "expected": [
+        2
+      ]
+    },
+    {
+      "case": "B52",
+      "kind": "coin",
+      "raw": "用户B给用户A转了100B",
+      "expected": [
+        2
+      ]
+    },
+    {
+      "case": "B53",
+      "kind": "coin",
+      "raw": "套餐B充100B送20B",
+      "expected": [
+        2,
+        3
+      ]
+    },
+    {
+      "case": "B54",
+      "kind": "coin",
+      "raw": "B用户先充了100B又花了30B",
+      "expected": [
+        2,
+        3
+      ]
+    },
+    {
+      "case": "B55",
+      "kind": "coin",
+      "raw": "充值10B、20B和30B分别有什么奖励？",
+      "expected": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "case": "B56",
+      "kind": "coin",
+      "raw": "A充了100B，B充了200B，两人一共300B",
+      "expected": [
+        1,
+        3,
+        4
+      ]
+    },
+    {
+      "case": "W01",
+      "kind": "words",
+      "raw": "我今天签道了，为什么没领到奖励？",
+      "expected": [
+        [
+          "签道",
+          "签到"
+        ]
+      ]
+    },
+    {
+      "case": "W02",
+      "kind": "words",
+      "raw": "商城买的头象框在哪里佩戴？",
+      "expected": [
+        [
+          "头象框",
+          "头像框"
+        ]
+      ]
+    },
+    {
+      "case": "W03",
+      "kind": "words",
+      "raw": "为什么我买的坐驾进房时没有显示？",
+      "expected": [
+        [
+          "坐驾",
+          "座驾"
+        ]
+      ]
+    },
+    {
+      "case": "W04",
+      "kind": "words",
+      "raw": "我领到的亮号要在哪里启用？",
+      "expected": [
+        [
+          "亮号",
+          "靓号"
+        ]
+      ]
+    },
+    {
+      "case": "W05",
+      "kind": "words",
+      "raw": "房主怎么锁住第二个麦为？",
+      "expected": [
+        [
+          "麦为",
+          "麦位"
+        ]
+      ]
+    },
+    {
+      "case": "W06",
+      "kind": "words",
+      "raw": "积分提线申请一直没到账怎么办？",
+      "expected": [
+        [
+          "提线",
+          "提现"
+        ]
+      ]
+    },
+    {
+      "case": "W07",
+      "kind": "words",
+      "raw": "怎么把好友从黑明单里移出来？",
+      "expected": [
+        [
+          "黑明单",
+          "黑名单"
+        ]
+      ]
+    },
+    {
+      "case": "W08",
+      "kind": "words",
+      "raw": "抽奖拿到的碎片在哪里兑焕礼物？",
+      "expected": [
+        [
+          "兑焕",
+          "兑换"
+        ]
+      ]
+    },
+    {
+      "case": "W09",
+      "kind": "words",
+      "raw": "每日任务进度几点冲置？",
+      "expected": [
+        [
+          "冲置",
+          "重置"
+        ]
+      ]
+    },
+    {
+      "case": "W10",
+      "kind": "words",
+      "raw": "签道领取的坐驾在哪里装备？",
+      "expected": [
+        [
+          "签道",
+          "签到"
+        ],
+        [
+          "坐驾",
+          "座驾"
+        ]
+      ]
+    },
+    {
+      "case": "W11",
+      "kind": "words",
+      "raw": "签道奖励怎么领，VIP8要冲直多少钱？",
+      "expected": [
+        [
+          "签道",
+          "签到"
+        ]
+      ]
+    },
+    {
+      "case": "W12",
+      "kind": "words",
+      "raw": "VIP每日任务要冲置多少钱才能从头开始？",
+      "expected": [
+        [
+          "冲置",
+          "重置"
+        ]
+      ]
+    },
+    {
+      "case": "W13",
+      "kind": "words",
+      "raw": "VIP体验卷怎么领，领取的坐驾怎么装备？",
+      "expected": [
+        [
+          "坐驾",
+          "座驾"
+        ]
+      ]
+    }
+  ]
+}

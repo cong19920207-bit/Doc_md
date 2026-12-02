@@ -169,15 +169,23 @@ def serve():
                     result=insert_release(db,new['rev'],current['release']['release_id'],'historical-fixture')
                 return {'fixture_release':result,'healthy':current['release']}
             vocab=first_draft()
+            if os.environ.get('CORRECTION_UNLISTED_TARGETS') == '1':
+                # This historical control exercises an empty model with the original seven-term release.
+                legacy = {'recharge', 'gold-coin', 'vip-coupon', 'usd', 'first-charge', 'first-withdrawal', 'noble'}
+                vocab.terms = [t for t in vocab.terms if t.term_id in legacy]
+                vocab.rules = [r for r in vocab.rules if r.target in legacy]
             next(r for r in vocab.rules if r.action=='auto').reviewed=True
             from app.correction_lexicon import Term, Rule
             for i in range(4):
                 key=f'synthetic-{i}'
-                vocab.terms.append(Term(term_id=key,text=f'合成候选{i}',domain='合成',source=vocab.terms[0].source))
+                vocab.terms.append(Term(term_id=key,text='合成候选'+'甲乙丙丁'[i],domain='合成',source=vocab.terms[0].source))
                 vocab.rules.append(Rule(rule_id=key,form='选词甲',target=key,strategy='exact',action='suggest',priority=i))
             main.lexicon.save(SaveDraft(expected_rev=0,vocabulary=vocab),'fixture')
             assert run(main.lexicon,1,'suite','fixture')['passed']
             assert publish(main.lexicon,'fixture',dict(rev=1,expected_release=None,op_id='fixture',reason='test'))['status']=='success'
+            # Normal empty model pass for the existing local lexicon/card regression.
+            from app import correction_model
+            correction_model.inspect = lambda raw: ('completed', [])
         # In deployment the public static locations are served before the API middleware.
         api_public=main._is_public
         main._is_public=lambda method,path: (method=='GET' and path.startswith(('/login/','/feature-interaction/','/kb-admin/'))) or api_public(method,path)

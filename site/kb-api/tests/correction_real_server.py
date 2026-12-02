@@ -1,4 +1,4 @@
-"""Opt-in loopback acceptance server for the four specifically authorized M8 briefs."""
+"""Opt-in loopback acceptance server with an explicit, version-specific corpus."""
 import asyncio
 import json
 import os
@@ -9,12 +9,13 @@ import sys
 import tempfile
 
 APP = Path(__file__).resolve().parents[1]
-FEATURES = ('vip','recharge','merchant','coupon')
+V2 = os.environ.get('HAYYO_CORRECTION_V2') in ('live', 'controlled')
+FEATURES = ('vip','recharge','merchant','coupon') + (('mall',) if V2 else ())
 
 
 def prepare(root):
     assert os.environ.get('HAYYO_CORRECTION_REAL_ACCEPTANCE')=='1'
-    assert os.environ.get('MYSQL_HOST')=='127.0.0.1' and os.environ.get('MYSQL_DATABASE')=='correction_test_m8_real'
+    assert os.environ.get('MYSQL_HOST')=='127.0.0.1' and os.environ.get('MYSQL_DATABASE')==('correction_test_v2' if V2 else 'correction_test_m8_real')
     env_file = APP.parent / '.env'
     for line in env_file.read_text().splitlines():
         name,sep,value=line.strip().partition('=')
@@ -57,7 +58,7 @@ def serve():
         assert settings.CORE_DOCS_ROOT==docs.resolve() and {c.feature_id for c in scan_briefs()}==set(FEATURES)
         main.convs=ConvStore(MysqlConvRepo());main.msgs=MsgStore(MysqlMsgRepo())
         main.msgs.on_saved=main._msg_saved
-        cache = Path(tempfile.gettempdir()) / 'hayyo-m8-local-four-briefs'
+        cache = Path(tempfile.gettempdir()) / ('hayyo-v2-five-briefs-' + os.environ['HAYYO_CORRECTION_V2'] if V2 else 'hayyo-m8-local-four-briefs')
         main.store.client=QdrantClient(path=str(cache))
         main.mem_index.vec=QdrantMemoryVec(main.store.client)
         main.auth.ensure_schema()
@@ -82,6 +83,9 @@ def serve():
             if main.index_ready:
                 main.mem_index.connect()
         main._startup_all=initialize
+        if V2:
+            from correction_v2_observe import install
+            install(main, docs, FEATURES)
         trace=[]
         send_chat=main.models.rewrite
         stream_answer=main.models.stream_chat

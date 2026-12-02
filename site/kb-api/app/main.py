@@ -3675,7 +3675,7 @@ async def _ask_flow_impl(request: Request, body: dict, run: dict, runtime: dict 
             data = dict(data, exec_id=round_id, process=process.snapshot())
             if deps.get('input_source'):
                 source = deps['input_source']
-                data['correction_notice'] = correction_notice.notice(source, source['spans'], retrieval_observed)
+                data['correction_notice'] = correction_notice.notice(source, source['spans'], retrieval_observed, source.get('detection'))
         encoded = _sse(event, data)
         if changed and event not in ("done", "error", "refuse"):
             encoded += _sse("process", {"exec_id": round_id, "process": process.snapshot()})
@@ -5023,7 +5023,7 @@ async def ask(request: Request):
     prepared = None
     if body.get("op_type") != "refresh" and all(isinstance(body.get(k), str) and body[k]
             for k in ("conversation_id", "client_request_id", "query")):
-        prepared = guarded(request, auth.has_perm, lambda actor: inputs.prepare(
+        prepared = await asyncio.to_thread(guarded, request, auth.has_perm, lambda actor: inputs.prepare(
             lexicon, actor, body["conversation_id"], body["client_request_id"], body["query"],
             legacy_round=body.get("round_id") if body.get("input_protocol")!=1 and isinstance(body.get("round_id"),str) else None))
     if body.get("input_protocol") == 1:
@@ -5074,7 +5074,7 @@ async def _consume_input(exec_id,feed):
                 except Exception:
                     log.exception('Unable to mark accepted input for memory indexing')
             runtime={'admitted_user':user,'config':job['config_snapshot'],'deadline':time.monotonic()+remaining}
-            runtime['input_source']={k:job[k] for k in ('input_id','input_revision_id','effective_text','raw_text','user_msg_id','spans','decisions','source')}
+            runtime['input_source']={k:job[k] for k in ('input_id','input_revision_id','effective_text','raw_text','user_msg_id','spans','decisions','source','detection')}
             run={'conv_id':job['conversation_id'],'exec_id':exec_id,'user_row':user,'log_ok':True,'op_type':job['op_type']}
             async def consume():
                 async for chunk in _ask_flow(request,body,run,runtime):

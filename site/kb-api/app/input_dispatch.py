@@ -137,7 +137,7 @@ def claim(store,exec_id):
         if not cur.fetchone()['won']:
             yield None
             return
-        cur.execute("SELECT d.*,r.effective_text,r.input_revision_id,r.decisions,r.source,e.user_msg_id,i.raw_text,i.account_id,i.conversation_id,q.exec_state,q.op_type,q.logical_round_id "
+        cur.execute("SELECT d.*,r.effective_text,r.input_revision_id,r.decisions,r.source,e.user_msg_id,i.raw_text,i.detection,i.account_id,i.conversation_id,q.exec_state,q.op_type,q.logical_round_id "
                     "FROM kb_qa_input_dispatch d JOIN kb_qa_input_executions e ON e.exec_id=d.exec_id "
                     "JOIN kb_qa_input_revisions r ON r.input_revision_id=e.input_revision_id "
                     "JOIN kb_qa_inputs i ON i.input_id=d.input_id JOIN qa_rounds q ON q.round_id=d.exec_id "
@@ -148,6 +148,7 @@ def claim(store,exec_id):
             return
         row['config_snapshot']=json.loads(row['config_snapshot'])
         row['decisions']=json.loads(row['decisions'])
+        row['detection']=json.loads(row['detection'])
         cur.execute('SELECT snapshot FROM kb_qa_input_spans WHERE input_id=%s ORDER BY ordinal',(row['input_id'],))
         row['spans']=[json.loads(s['snapshot']) for s in cur.fetchall()]
         cur.execute("SELECT * FROM kb_conv_messages WHERE id=%s",(row['user_msg_id'],))

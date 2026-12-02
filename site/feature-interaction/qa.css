@@ -925,11 +925,14 @@
 .qa-input-notice { margin: 5px 0 12px; padding-left: 10px; border-left: 2px solid var(--stroke-strong); }
 .qa-correction-dock[hidden], #qaComposerBox[hidden] { display: none; }
 .qa-composer:has(.qa-correction-dock:not([hidden])) {
-  display: flex; flex-direction: column; min-height: 0; max-height: 76%; padding-top: 6px;
+  display: flex; flex-direction: column; padding-top: 6px;
 }
+.qa-main:has(.qa-correction-dock:not([hidden])) { overflow-y: auto; }
+.qa-col:has(.qa-correction-dock:not([hidden])) { flex: 1 0 auto; min-height: 100%; }
+.qa-col:has(.qa-correction-dock:not([hidden])) .qa-messages { flex: 1 1 80px; min-height: 80px; }
 .qa-correction-dock { display: flex; flex-direction: column; min-height: 0; }
 .qa-input-card {
-  box-sizing: border-box; display: flex; flex-direction: column; width: 100%; min-height: 0; max-height: 440px;
+  box-sizing: border-box; display: flex; flex-direction: column; width: 100%; flex: none;
   --card-surface: color-mix(in srgb, var(--bg-panel) 92%, var(--text));
   --card-outline: color-mix(in srgb, var(--text) 22%, var(--card-surface));
   --card-focus: #77a8ed;
@@ -944,7 +947,7 @@
 .qa-card-label svg { width: 15px; height: 15px; }
 .qa-card-tools { gap: 5px; }
 .qa-card-tools svg, .qa-card-resume svg { width: 14px; height: 14px; }
-.qa-card-content { min-height: 0; padding: 4px 17px 12px; overflow-y: auto; overscroll-behavior: contain; }
+.qa-card-content { min-height: 0; padding: 4px 17px 12px; overflow: visible; }
 .qa-card-content h3 {
   margin: 1px 0 10px; color: var(--text); font-size: 16px; font-weight: 550;
   letter-spacing: -.018em; line-height: 1.55; overflow-wrap: anywhere; outline: none;
@@ -1046,6 +1049,6 @@
   .qa-composer .qa-input-card textarea { font-size: 16px; }
 }
 @media (max-height: 580px) {
-  .qa-composer:has(.qa-correction-dock:not([hidden])) { max-height: 88%; padding-bottom: 5px; }
+  .qa-composer:has(.qa-correction-dock:not([hidden])) { padding-bottom: 5px; }
   .qa-composer:has(.qa-correction-dock:not([hidden])) > .qa-hint { display: none; }
 }

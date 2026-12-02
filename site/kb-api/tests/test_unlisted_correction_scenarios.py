@@ -32,7 +32,7 @@ def test_unlisted_spelling_waits_for_manual_decision(questions, raw, forms, choi
     assert [(s['original'], [c['text'] for c in s['candidates']]) for s in targets] == [(f, ['充值']) for f in forms]
     assert card['state'] == 'waiting' and card['revision'] is None and card['exec_id'] is None
     assert formal_count(conv)[:3] == (0, 0, 0)
-    payload = dict(mode=mode, action_id=uuid4().hex, choices={str(s['ordinal']): c for s, c in zip(targets, choices)})
+    payload = dict(mode=mode, action_id=uuid4().hex, choices={str(s['ordinal']): s['candidates'][0]['term_id'] if c == 'recharge' else c for s, c in zip(targets, choices)})
     if edited:
         payload['text'] = edited
     path = f"/api/kb/conversations/{conv}/inputs/{card['input_id']}"
@@ -80,8 +80,8 @@ def test_unlisted_typo_and_two_meanings_of_b(flow):
     raw = 'B用户升VIP8要冲直多少钱，给用户B转了20B怎么查？'
     final = 'B用户升VIP8要充值多少钱，给用户B转了20B怎么查？'
     execution = 'B用户升VIP8要充值多少钱，给用户B转了20金币怎么查？'
-    card, run = flow.ask(raw, [execution], dict(mode='confirm', choices={'0': 'recharge'}))
-    assert [(s['original'], s['action']) for s in card['spans']] == [('冲直', 'suggest'), ('B', 'keep')]
+    card, run = flow.ask(raw, [execution], dict(mode='confirm', choices={'0': 'recharge', '1': '金币'}))
+    assert [(s['original'], s['action']) for s in card['spans']] == [('冲直', 'suggest'), ('B', 'suggest')]
     assert card['spans'][-1]['start_cp'] == raw.rindex('B')
     assert card['raw_text'] == raw and card['revision']['effective_text'] == final
     assert run['exec_state'] == 'completed' and execution in flow.route.seen[-1][-1]['content']

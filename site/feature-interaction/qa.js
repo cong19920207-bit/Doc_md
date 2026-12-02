@@ -1157,6 +1157,12 @@
     title.tabIndex = -1;
     box.setAttribute('aria-labelledby', title.id);
     content.append(title);
+    if (waiting && card.model_unavailable) {
+      const note = document.createElement('p');
+      note.className = 'qa-input-notice';
+      note.textContent = '本次只做了词库检查';
+      content.append(note);
+    }
     const footer = document.createElement('footer');
     footer.className = 'qa-card-footer';
     box.append(header, content, footer);
@@ -1255,7 +1261,9 @@
         group.setAttribute('role','group');
         group.setAttribute('aria-labelledby',title.id);
         content.append(group);
-        const options = [...span.candidates.map(c => ({id:c.term_id, text:c.text})), {id:'keep',text:'保留原词'}];
+        const options = span.candidates.map(c => ({id:c.term_id, text:c.label || c.text,
+          changes:c.label ? [] : c.changes || []}));
+        options.push({id:'keep', text:'保留原文', changes:[]});
         const confirmed = edit.choices[span.ordinal];
         const rows = options.map((option,index) => {
           const row = button(group, option.text, () => {
@@ -1267,10 +1275,23 @@
           if (current) row.setAttribute('aria-current','true');
           if (edit.pane !== 'manual' && (current || confirmed == null && index === 0)) row.dataset.cardFocus = '';
           row.setAttribute('aria-label',option.text);
-          row.setAttribute('aria-keyshortcuts',String(index + 1));
-          row.title = '按 ' + (index + 1) + ' 选择';
+          if (index < 9) {
+            row.setAttribute('aria-keyshortcuts',String(index + 1));
+            row.title = '按 ' + (index + 1) + ' 选择';
+          }
           row.innerHTML = '<span class="qa-card-number" aria-hidden="true">' + (index + 1) + '</span><span>' +
-            escapeHtml(option.text) + '</span><span class="qa-card-indicator" aria-hidden="true">' + iconSvg(current ? 'check' : 'chevron') + '</span>';
+            '</span><span class="qa-card-indicator" aria-hidden="true">' + iconSvg(current ? 'check' : 'chevron') + '</span>';
+          const label = row.children[1], chars = Array.from(option.text);
+          let cursor = 0;
+          for (const [start, end] of option.changes) {
+            label.append(chars.slice(cursor, start).join(''));
+            const mark = document.createElement('strong');
+            mark.className = 'qa-card-change';
+            mark.textContent = chars.slice(start, end).join('');
+            label.append(mark);
+            cursor = end;
+          }
+          label.append(chars.slice(cursor).join(''));
           return row;
         });
         if (edit.pane === 'manual') {
@@ -1303,7 +1324,7 @@
             const next = rows[(index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length];
             next.focus({preventScroll:true});
             next.scrollIntoView({block:'nearest',inline:'nearest'});
-          } else if (/^[1-4]$/.test(event.key) || event.key === 'Enter') {
+          } else if (/^[1-9]$/.test(event.key) || event.key === 'Enter') {
             event.preventDefault();
             if (!event.repeat) (event.key === 'Enter' ? rows[index] : rows[Number(event.key) - 1])?.click();
           }

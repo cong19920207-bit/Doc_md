@@ -62,7 +62,7 @@ async function checkFirstSubmissions(ctx, page) {
       assert.equal(item.revision, null);
       await card.waitFor();
       assert.deepEqual(await card.getByRole('button').evaluateAll(options => options.map(o => o.getAttribute('aria-label'))),
-        ['充值','保留原词']);
+        ['充值','保留原文']);
       assert.equal(await page.locator('#qaMessages .qa-row.user mark').innerText(), suggested);
     } else {
       assert.equal(item.state, 'finalized');

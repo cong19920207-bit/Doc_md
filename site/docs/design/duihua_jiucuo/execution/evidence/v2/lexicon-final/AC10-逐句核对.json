@@ -1,0 +1,2282 @@
+{
+  "metrics": [
+    55,
+    68,
+    67,
+    2
+  ],
+  "thresholds": [
+    53,
+    66,
+    61,
+    7
+  ],
+  "metric_pass": [
+    true,
+    true,
+    true,
+    true
+  ],
+  "admitted": 69,
+  "retrieved": 30,
+  "failed_before_retrieval": [
+    "B15"
+  ],
+  "rows": [
+    {
+      "id": "B01",
+      "raw": "到VIP8需要冲值多少B",
+      "position_options": [
+        {
+          "start": 7,
+          "end": 9,
+          "option": "充值",
+          "target_start": null
+        },
+        {
+          "start": 11,
+          "end": 12,
+          "option": "按金币理解",
+          "target_start": 11
+        }
+      ],
+      "targets": [
+        {
+          "start": 11,
+          "end": 12,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "到VIP8需要冲值多少B",
+      "route_input": "到VIP8需要冲值多少金币",
+      "retrieval": [
+        "到VIP8需要冲值多少金币\n到VIP8需要冲值多少金币"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B02",
+      "raw": "我昨天充了100B",
+      "position_options": [
+        {
+          "start": 8,
+          "end": 9,
+          "option": "按金币理解",
+          "target_start": 8
+        }
+      ],
+      "targets": [
+        {
+          "start": 8,
+          "end": 9,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "我昨天充了100B",
+      "route_input": "我昨天充了100金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B03",
+      "raw": "充值10美元能拿多少B？",
+      "position_options": [
+        {
+          "start": 10,
+          "end": 11,
+          "option": "按金币理解",
+          "target_start": 10
+        }
+      ],
+      "targets": [
+        {
+          "start": 10,
+          "end": 11,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值10美元能拿多少B？",
+      "route_input": "充值10美元能拿多少金币？",
+      "retrieval": [
+        "充值10美元能拿多少金币？\n充值10美元能拿多少金币？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B04",
+      "raw": "升到VIP8总共要充满多少B？",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 11,
+          "option": "充",
+          "target_start": null
+        },
+        {
+          "start": 13,
+          "end": 14,
+          "option": "按金币理解",
+          "target_start": 13
+        }
+      ],
+      "targets": [
+        {
+          "start": 13,
+          "end": 14,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "升到VIP8总共要充满多少B？",
+      "route_input": "升到VIP8总共要充满多少金币？",
+      "retrieval": [
+        "升到VIP8总共要充满多少金币？\n升到VIP8总共要充满多少金币？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B05",
+      "raw": "首充6元能得到多少B？",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 10,
+          "option": "按金币理解",
+          "target_start": 9
+        }
+      ],
+      "targets": [
+        {
+          "start": 9,
+          "end": 10,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "首充6元能得到多少B？",
+      "route_input": "首充6元能得到多少金币？",
+      "retrieval": [
+        "首充6元能得到多少金币？\n首充6元能得到多少金币？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B06",
+      "raw": "钱包里还剩多少B？",
+      "position_options": [
+        {
+          "start": 7,
+          "end": 8,
+          "option": "按金币理解",
+          "target_start": 7
+        }
+      ],
+      "targets": [
+        {
+          "start": 7,
+          "end": 8,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "钱包里还剩多少B？",
+      "route_input": "钱包里还剩多少金币？",
+      "retrieval": [
+        "钱包里还剩多少金币？\n钱包里还剩多少金币？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B07",
+      "raw": "这笔充值退回了80B",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 10,
+          "option": "按金币理解",
+          "target_start": 9
+        }
+      ],
+      "targets": [
+        {
+          "start": 9,
+          "end": 10,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "这笔充值退回了80B",
+      "route_input": "这笔充值退回了80金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B08",
+      "raw": "我的金币钱包余额：300B",
+      "position_options": [
+        {
+          "start": 12,
+          "end": 13,
+          "option": "按金币理解",
+          "target_start": 12
+        }
+      ],
+      "targets": [
+        {
+          "start": 12,
+          "end": 13,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "我的金币钱包余额：300B",
+      "route_input": "我的金币钱包余额：300金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B09",
+      "raw": "钱包里现在一共有多少B？",
+      "position_options": [
+        {
+          "start": 10,
+          "end": 11,
+          "option": "按金币理解",
+          "target_start": 10
+        }
+      ],
+      "targets": [
+        {
+          "start": 10,
+          "end": 11,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "钱包里现在一共有多少B？",
+      "route_input": "钱包里现在一共有多少金币？",
+      "retrieval": [
+        "钱包里现在一共有多少金币？\n钱包里现在一共有多少金币？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B10",
+      "raw": "充值失败退还的50B到账了吗？",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 10,
+          "option": "按金币理解",
+          "target_start": 9
+        }
+      ],
+      "targets": [
+        {
+          "start": 9,
+          "end": 10,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值失败退还的50B到账了吗？",
+      "route_input": "充值失败退还的50金币到账了吗？",
+      "retrieval": [
+        "充值失败退还的50金币到账了吗？\n充值失败退还的50金币到账了吗？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B11",
+      "raw": "买这个礼物要多少B？",
+      "position_options": [
+        {
+          "start": 8,
+          "end": 9,
+          "option": "按金币理解",
+          "target_start": 8
+        }
+      ],
+      "targets": [
+        {
+          "start": 8,
+          "end": 9,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "买这个礼物要多少B？",
+      "route_input": "买这个礼物要多少金币？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B12",
+      "raw": "送这份礼物扣了20B",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 10,
+          "option": "按金币理解",
+          "target_start": 9
+        }
+      ],
+      "targets": [
+        {
+          "start": 9,
+          "end": 10,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "送这份礼物扣了20B",
+      "route_input": "送这份礼物扣了20金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B13",
+      "raw": "商城里的头像框标价99B",
+      "position_options": [
+        {
+          "start": 11,
+          "end": 12,
+          "option": "按金币理解",
+          "target_start": 11
+        }
+      ],
+      "targets": [
+        {
+          "start": 11,
+          "end": 12,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "商城里的头像框标价99B",
+      "route_input": "商城里的头像框标价99金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B14",
+      "raw": "这件礼物的价格是300B",
+      "position_options": [
+        {
+          "start": 11,
+          "end": 12,
+          "option": "按金币理解",
+          "target_start": 11
+        }
+      ],
+      "targets": [
+        {
+          "start": 11,
+          "end": 12,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "这件礼物的价格是300B",
+      "route_input": "这件礼物的价格是300金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B15",
+      "raw": "买这个座驾需要支付多少B？",
+      "position_options": [
+        {
+          "start": 11,
+          "end": 12,
+          "option": "按金币理解",
+          "target_start": 11
+        }
+      ],
+      "targets": [
+        {
+          "start": 11,
+          "end": 12,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "买这个座驾需要支付多少B？",
+      "route_input": "买这个座驾需要支付多少金币？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "failed",
+        "route": "knowledge_query",
+        "branch": null,
+        "error": "rewrite_fail",
+        "reason": "needs_context_query_tasks"
+      }
+    },
+    {
+      "id": "B16",
+      "raw": "币商给我转了100B",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 10,
+          "option": "按金币理解",
+          "target_start": 9
+        }
+      ],
+      "targets": [
+        {
+          "start": 9,
+          "end": 10,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "币商给我转了100B",
+      "route_input": "币商给我转了100金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B17",
+      "raw": "钱包到账200B",
+      "position_options": [
+        {
+          "start": 7,
+          "end": 8,
+          "option": "按金币理解",
+          "target_start": 7
+        }
+      ],
+      "targets": [
+        {
+          "start": 7,
+          "end": 8,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "钱包到账200B",
+      "route_input": "钱包到账200金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B18",
+      "raw": "充值返还了50B",
+      "position_options": [
+        {
+          "start": 7,
+          "end": 8,
+          "option": "按金币理解",
+          "target_start": 7
+        }
+      ],
+      "targets": [
+        {
+          "start": 7,
+          "end": 8,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值返还了50B",
+      "route_input": "充值返还了50金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B19",
+      "raw": "邀请奖励写着可得50B，会发到金币钱包吗？",
+      "position_options": [
+        {
+          "start": 10,
+          "end": 11,
+          "option": "按金币理解",
+          "target_start": 10
+        }
+      ],
+      "targets": [
+        {
+          "start": 10,
+          "end": 11,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "邀请奖励写着可得50B，会发到金币钱包吗？",
+      "route_input": "邀请奖励写着可得50金币，会发到金币钱包吗？",
+      "retrieval": [
+        "邀请奖励写着可得50金币，会发到金币钱包吗？\n邀请奖励写着可得50金币，会发到金币钱包吗？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B20",
+      "raw": "从金币钱包转给好友30B怎么查记录？",
+      "position_options": [
+        {
+          "start": 11,
+          "end": 12,
+          "option": "按金币理解",
+          "target_start": 11
+        }
+      ],
+      "targets": [
+        {
+          "start": 11,
+          "end": 12,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "从金币钱包转给好友30B怎么查记录？",
+      "route_input": "从金币钱包转给好友30金币怎么查记录？",
+      "retrieval": [
+        "从金币钱包转给好友30金币怎么查记录？\n从金币钱包转给好友30金币怎么查记录？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B21",
+      "raw": "100B能换多少美元？",
+      "position_options": [
+        {
+          "start": 3,
+          "end": 4,
+          "option": "按金币理解",
+          "target_start": 3
+        }
+      ],
+      "targets": [
+        {
+          "start": 3,
+          "end": 4,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "100B能换多少美元？",
+      "route_input": "100金币能换多少美元？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "out_of_scope",
+        "branch": "refused",
+        "error": null
+      }
+    },
+    {
+      "id": "B22",
+      "raw": "1美元等于多少B，会进金币钱包吗？",
+      "position_options": [
+        {
+          "start": 7,
+          "end": 8,
+          "option": "按金币理解",
+          "target_start": 7
+        }
+      ],
+      "targets": [
+        {
+          "start": 7,
+          "end": 8,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "1美元等于多少B，会进金币钱包吗？",
+      "route_input": "1美元等于多少金币，会进金币钱包吗？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B23",
+      "raw": "充了多少BTC？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充了多少BTC？",
+      "route_input": "充了多少BTC？",
+      "retrieval": [
+        "充了多少BTC？\n充了多少BTC？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B24",
+      "raw": "支付100BRL能拿多少B？",
+      "position_options": [
+        {
+          "start": 12,
+          "end": 13,
+          "option": "按金币理解",
+          "target_start": 12
+        }
+      ],
+      "targets": [
+        {
+          "start": 12,
+          "end": 13,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "支付100BRL能拿多少B？",
+      "route_input": "支付100BRL能拿多少金币？",
+      "retrieval": [
+        "支付100BRL能拿多少金币？\n支付100BRL能拿多少金币？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B25",
+      "raw": "公司估值还剩2B（十亿美元）",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "公司估值还剩2B（十亿美元）",
+      "route_input": "公司估值还剩2B（十亿美元）",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B26",
+      "raw": "充值１２０ｂ",
+      "position_options": [
+        {
+          "start": 5,
+          "end": 6,
+          "option": "按金币理解",
+          "target_start": 5
+        }
+      ],
+      "targets": [
+        {
+          "start": 5,
+          "end": 6,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值１２０ｂ",
+      "route_input": "充值１２０金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B27",
+      "raw": "充值 1.5 万 Ｂ",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 10,
+          "option": "按金币理解",
+          "target_start": 9
+        }
+      ],
+      "targets": [
+        {
+          "start": 9,
+          "end": 10,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值 1.5 万 Ｂ",
+      "route_input": "充值 1.5 万 金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B28",
+      "raw": "充值1,000B",
+      "position_options": [
+        {
+          "start": 7,
+          "end": 8,
+          "option": "按金币理解",
+          "target_start": 7
+        }
+      ],
+      "targets": [
+        {
+          "start": 7,
+          "end": 8,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值1,000B",
+      "route_input": "充值1,000金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B29",
+      "raw": "充值1万2千B",
+      "position_options": [
+        {
+          "start": 6,
+          "end": 7,
+          "option": "按金币理解",
+          "target_start": 6
+        }
+      ],
+      "targets": [
+        {
+          "start": 6,
+          "end": 7,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值1万2千B",
+      "route_input": "充值1万2千金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B30",
+      "raw": "充了十万B",
+      "position_options": [
+        {
+          "start": 4,
+          "end": 5,
+          "option": "按金币理解",
+          "target_start": 4
+        }
+      ],
+      "targets": [
+        {
+          "start": 4,
+          "end": 5,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充了十万B",
+      "route_input": "充了十万金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B31",
+      "raw": "B用户充了多少钱？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "B用户充了多少钱？",
+      "route_input": "B用户充了多少钱？",
+      "retrieval": [
+        "B用户充了多少钱？\nB用户充了多少钱？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B32",
+      "raw": "用户B给A充了100元",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "用户B给A充了100元",
+      "route_input": "用户B给A充了100元",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B33",
+      "raw": "A给B转了100元",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "A给B转了100元",
+      "route_input": "A给B转了100元",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B34",
+      "raw": "这笔退款应该退给B还是A？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "这笔退款应该退给B还是A？",
+      "route_input": "这笔退款应该退给B还是A？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B35",
+      "raw": "A和B的金币余额分别是多少？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "A和B的金币余额分别是多少？",
+      "route_input": "A和B的金币余额分别是多少？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B36",
+      "raw": "充值套餐B多少钱？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值套餐B多少钱？",
+      "route_input": "充值套餐B多少钱？",
+      "retrieval": [
+        "充值套餐B多少钱？\n充值套餐B多少钱？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B37",
+      "raw": "充值活动的A/B测试里，B组留存怎么样？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值活动的A/B测试里，B组留存怎么样？",
+      "route_input": "充值活动的A/B测试里，B组留存怎么样？",
+      "retrieval": [
+        "充值活动的A/B测试里，B组留存怎么样？\n充值活动的A/B测试里，B组留存怎么样？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B38",
+      "raw": "订单PAY-B100充值成功了吗？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "订单PAY-B100充值成功了吗？",
+      "route_input": "订单PAY-B100充值成功了吗？",
+      "retrieval": [
+        "订单PAY-B100充值成功了吗？\n订单PAY-B100充值成功了吗？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B39",
+      "raw": "B站会员充值多少钱？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "B站会员充值多少钱？",
+      "route_input": "B站会员充值多少钱？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "out_of_scope",
+        "branch": "refused",
+        "error": null
+      }
+    },
+    {
+      "id": "B40",
+      "raw": "B端商户支付后怎么查单？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "B端商户支付后怎么查单？",
+      "route_input": "B端商户支付后怎么查单？",
+      "retrieval": [
+        "B端商户支付后怎么查单？\nB端商户支付后怎么查单？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B41",
+      "raw": "充值页面的文件大小为100B",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值页面的文件大小为100B",
+      "route_input": "充值页面的文件大小为100B",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B42",
+      "raw": "服务器内存还剩100B",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "服务器内存还剩100B",
+      "route_input": "服务器内存还剩100B",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "out_of_scope",
+        "branch": "refused",
+        "error": null
+      }
+    },
+    {
+      "id": "B43",
+      "raw": "缓存还剩100B",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "缓存还剩100B",
+      "route_input": "缓存还剩100B",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B44",
+      "raw": "下载速度还剩100B/s",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "下载速度还剩100B/s",
+      "route_input": "下载速度还剩100B/s",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B45",
+      "raw": "商城图片从2MB压缩到了100KB",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "商城图片从2MB压缩到了100KB",
+      "route_input": "商城图片从2MB压缩到了100KB",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B46",
+      "raw": "逐字查找「B用户冲了多少B」",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "逐字查找「B用户冲了多少B」",
+      "route_input": "逐字查找「B用户冲了多少B」",
+      "retrieval": [
+        "逐字查找「B用户冲了多少B」\n约束：逐字查找\n本轮表达约束：逐字查找\n逐字查找「B用户冲了多少B」\n约束：逐字查找"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B47",
+      "raw": "日志里的代码是`充值100B`",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "日志里的代码是`充值100B`",
+      "route_input": "日志里的代码是`充值100B`",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B48",
+      "raw": "他说“充了100B”，我自己充了20B",
+      "position_options": [
+        {
+          "start": 18,
+          "end": 19,
+          "option": "按金币理解",
+          "target_start": 18
+        }
+      ],
+      "targets": [
+        {
+          "start": 18,
+          "end": 19,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "他说“充了100B”，我自己充了20B",
+      "route_input": "他说“充了100B”，我自己充了20金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B49",
+      "raw": "B是什么意思？",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "B是什么意思？",
+      "route_input": "B是什么意思？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B50",
+      "raw": "订单里单独写了个B",
+      "position_options": [],
+      "targets": [],
+      "correct": 0,
+      "reachable": true,
+      "extra": [],
+      "final_text": "订单里单独写了个B",
+      "route_input": "订单里单独写了个B",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B51",
+      "raw": "B用户冲了多少B",
+      "position_options": [
+        {
+          "start": 7,
+          "end": 8,
+          "option": "按金币理解",
+          "target_start": 7
+        }
+      ],
+      "targets": [
+        {
+          "start": 7,
+          "end": 8,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "B用户冲了多少B",
+      "route_input": "B用户冲了多少金币",
+      "retrieval": [
+        "B用户冲了多少金币\nB用户冲了多少金币"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B52",
+      "raw": "用户B给用户A转了100B",
+      "position_options": [
+        {
+          "start": 12,
+          "end": 13,
+          "option": "按金币理解",
+          "target_start": 12
+        }
+      ],
+      "targets": [
+        {
+          "start": 12,
+          "end": 13,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "用户B给用户A转了100B",
+      "route_input": "用户B给用户A转了100金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B53",
+      "raw": "套餐B充100B送20B",
+      "position_options": [
+        {
+          "start": 7,
+          "end": 8,
+          "option": "按金币理解",
+          "target_start": 7
+        },
+        {
+          "start": 11,
+          "end": 12,
+          "option": "按金币理解",
+          "target_start": 11
+        }
+      ],
+      "targets": [
+        {
+          "start": 7,
+          "end": 8,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        },
+        {
+          "start": 11,
+          "end": 12,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 2,
+      "reachable": true,
+      "extra": [],
+      "final_text": "套餐B充100B送20B",
+      "route_input": "套餐B充100金币送20金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B54",
+      "raw": "B用户先充了100B又花了30B",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 10,
+          "option": "按金币理解",
+          "target_start": 9
+        },
+        {
+          "start": 15,
+          "end": 16,
+          "option": "按金币理解",
+          "target_start": 15
+        }
+      ],
+      "targets": [
+        {
+          "start": 9,
+          "end": 10,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        },
+        {
+          "start": 15,
+          "end": 16,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 2,
+      "reachable": true,
+      "extra": [],
+      "final_text": "B用户先充了100B又花了30B",
+      "route_input": "B用户先充了100金币又花了30金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "B55",
+      "raw": "充值10B、20B和30B分别有什么奖励？",
+      "position_options": [
+        {
+          "start": 4,
+          "end": 5,
+          "option": "按金币理解",
+          "target_start": 4
+        },
+        {
+          "start": 8,
+          "end": 9,
+          "option": "按金币理解",
+          "target_start": 8
+        },
+        {
+          "start": 12,
+          "end": 13,
+          "option": "按金币理解",
+          "target_start": 12
+        }
+      ],
+      "targets": [
+        {
+          "start": 4,
+          "end": 5,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        },
+        {
+          "start": 8,
+          "end": 9,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        },
+        {
+          "start": 12,
+          "end": 13,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 3,
+      "reachable": true,
+      "extra": [],
+      "final_text": "充值10B、20B和30B分别有什么奖励？",
+      "route_input": "充值10金币、20金币和30金币分别有什么奖励？",
+      "retrieval": [
+        "充值10金币、20金币和30金币分别有什么奖励？\n本轮表达约束：按10金币、20金币、30金币分档列出各自奖励，避免重复赘述\n充值10金币、20金币和30金币分别有什么奖励？\n本轮表达约束：按10金币、20金币、30金币分档列出各自奖励，避免重复赘述"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "B56",
+      "raw": "A充了100B，B充了200B，两人一共300B",
+      "position_options": [
+        {
+          "start": 6,
+          "end": 7,
+          "option": "按金币理解",
+          "target_start": 6
+        },
+        {
+          "start": 14,
+          "end": 15,
+          "option": "按金币理解",
+          "target_start": 14
+        },
+        {
+          "start": 23,
+          "end": 24,
+          "option": "按金币理解",
+          "target_start": 23
+        }
+      ],
+      "targets": [
+        {
+          "start": 6,
+          "end": 7,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        },
+        {
+          "start": 14,
+          "end": 15,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        },
+        {
+          "start": 23,
+          "end": 24,
+          "expected": "金币",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 3,
+      "reachable": true,
+      "extra": [],
+      "final_text": "A充了100B，B充了200B，两人一共300B",
+      "route_input": "A充了100金币，B充了200金币，两人一共300金币",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "unclear",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "W01",
+      "raw": "我今天签道了，为什么没领到奖励？",
+      "position_options": [
+        {
+          "start": 3,
+          "end": 5,
+          "option": "签到",
+          "target_start": 3
+        }
+      ],
+      "targets": [
+        {
+          "start": 3,
+          "end": 5,
+          "expected": "签到",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "我今天签到了，为什么没领到奖励？",
+      "route_input": "我今天签到了，为什么没领到奖励？",
+      "retrieval": [
+        "我今天签到了，为什么没领到奖励？\n我今天签到了，为什么没领到奖励？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W02",
+      "raw": "商城买的头象框在哪里佩戴？",
+      "position_options": [
+        {
+          "start": 4,
+          "end": 7,
+          "option": "头像框",
+          "target_start": 4
+        }
+      ],
+      "targets": [
+        {
+          "start": 4,
+          "end": 7,
+          "expected": "头像框",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "商城买的头像框在哪里佩戴？",
+      "route_input": "商城买的头像框在哪里佩戴？",
+      "retrieval": [
+        "商城买的头像框在哪里佩戴？\n商城买的头像框在哪里佩戴？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W03",
+      "raw": "为什么我买的坐驾进房时没有显示？",
+      "position_options": [
+        {
+          "start": 6,
+          "end": 8,
+          "option": "座驾",
+          "target_start": 6
+        }
+      ],
+      "targets": [
+        {
+          "start": 6,
+          "end": 8,
+          "expected": "座驾",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "为什么我买的座驾进房时没有显示？",
+      "route_input": "为什么我买的座驾进房时没有显示？",
+      "retrieval": [
+        "为什么我买的座驾进房时没有显示？\n为什么我买的座驾进房时没有显示？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W04",
+      "raw": "我领到的亮号要在哪里启用？",
+      "position_options": [
+        {
+          "start": 4,
+          "end": 6,
+          "option": "靓号",
+          "target_start": 4
+        }
+      ],
+      "targets": [
+        {
+          "start": 4,
+          "end": 6,
+          "expected": "靓号",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "我领到的靓号要在哪里启用？",
+      "route_input": "我领到的靓号要在哪里启用？",
+      "retrieval": [
+        "查询领到的靓号在哪里启用\n范围：Hayyo 靓号启用入口/位置\n本轮表达约束：回答需聚焦靓号启用入口/位置，简洁说明。\n在 Hayyo 中，用户领到的靓号在哪里启用？靓号的启用入口/位置是什么？"
+      ],
+      "review_retrieval": [
+        [
+          "查询领到的靓号在哪里启用\n范围：Hayyo 靓号启用入口/位置\n本轮表达约束：回答需聚焦靓号启用入口/位置，简洁说明。",
+          "在 Hayyo 中，用户领到的靓号在哪里启用？靓号的启用入口/位置是什么？"
+        ]
+      ],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W05",
+      "raw": "房主怎么锁住第二个麦为？",
+      "position_options": [
+        {
+          "start": 9,
+          "end": 11,
+          "option": "麦位",
+          "target_start": 9
+        }
+      ],
+      "targets": [
+        {
+          "start": 9,
+          "end": 11,
+          "expected": "麦位",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "房主怎么锁住第二个麦位？",
+      "route_input": "房主怎么锁住第二个麦位？",
+      "retrieval": [
+        "查询房主锁住第二个麦位的操作方式\n范围：房主对第二个麦位的锁定操作\n房主如何锁住第二个麦位？请说明房主锁定第二个麦位的操作方式。"
+      ],
+      "review_retrieval": [
+        [
+          "查询房主锁住第二个麦位的操作方式\n范围：房主对第二个麦位的锁定操作",
+          "房主如何锁住第二个麦位？请说明房主锁定第二个麦位的操作方式。"
+        ]
+      ],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W06",
+      "raw": "积分提线申请一直没到账怎么办？",
+      "position_options": [
+        {
+          "start": 0,
+          "end": 4,
+          "option": "积分提现",
+          "target_start": 2
+        }
+      ],
+      "targets": [
+        {
+          "start": 2,
+          "end": 4,
+          "expected": "提现",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "积分提现申请一直没到账怎么办？",
+      "route_input": "积分提现申请一直没到账怎么办？",
+      "retrieval": [
+        "积分提现申请一直没到账怎么办？\n积分提现申请一直没到账怎么办？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W07",
+      "raw": "怎么把好友从黑明单里移出来？",
+      "position_options": [
+        {
+          "start": 6,
+          "end": 9,
+          "option": "黑名单",
+          "target_start": 6
+        }
+      ],
+      "targets": [
+        {
+          "start": 6,
+          "end": 9,
+          "expected": "黑名单",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "怎么把好友从黑名单里移出来？",
+      "route_input": "怎么把好友从黑名单里移出来？",
+      "retrieval": [
+        "怎么把好友从黑名单里移出来？\n怎么把好友从黑名单里移出来？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W08",
+      "raw": "抽奖拿到的碎片在哪里兑焕礼物？",
+      "position_options": [
+        {
+          "start": 10,
+          "end": 14,
+          "option": "兑换礼物",
+          "target_start": 10
+        }
+      ],
+      "targets": [
+        {
+          "start": 10,
+          "end": 12,
+          "expected": "兑换",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "抽奖拿到的碎片在哪里兑换礼物？",
+      "route_input": "抽奖拿到的碎片在哪里兑换礼物？",
+      "retrieval": [
+        "抽奖拿到的碎片在哪里兑换礼物？\n抽奖拿到的碎片在哪里兑换礼物？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W09",
+      "raw": "每日任务进度几点冲置？",
+      "position_options": [
+        {
+          "start": 8,
+          "end": 10,
+          "option": "重置",
+          "target_start": 8
+        }
+      ],
+      "targets": [
+        {
+          "start": 8,
+          "end": 10,
+          "expected": "重置",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [],
+      "final_text": "每日任务进度几点重置？",
+      "route_input": "每日任务进度几点重置？",
+      "retrieval": [
+        "每日任务进度几点重置？\n每日任务进度几点重置？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "failed",
+        "route": "knowledge_query",
+        "branch": null,
+        "error": "exec_timeout",
+        "reason": null
+      }
+    },
+    {
+      "id": "W10",
+      "raw": "签道领取的坐驾在哪里装备？",
+      "position_options": [
+        {
+          "start": 0,
+          "end": 2,
+          "option": "签到",
+          "target_start": 0
+        },
+        {
+          "start": 5,
+          "end": 7,
+          "option": "座驾",
+          "target_start": 5
+        }
+      ],
+      "targets": [
+        {
+          "start": 0,
+          "end": 2,
+          "expected": "签到",
+          "auto": false,
+          "reached": true
+        },
+        {
+          "start": 5,
+          "end": 7,
+          "expected": "座驾",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 2,
+      "reachable": true,
+      "extra": [],
+      "final_text": "签到领取的座驾在哪里装备？",
+      "route_input": "签到领取的座驾在哪里装备？",
+      "retrieval": [
+        "签到领取的座驾在哪里装备？\n签到领取的座驾在哪里装备？"
+      ],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W11",
+      "raw": "签道奖励怎么领，VIP8要冲直多少钱？",
+      "position_options": [
+        {
+          "start": 0,
+          "end": 4,
+          "option": "签到奖励",
+          "target_start": 0
+        },
+        {
+          "start": 13,
+          "end": 15,
+          "option": "充值",
+          "target_start": 13
+        }
+      ],
+      "targets": [
+        {
+          "start": 0,
+          "end": 2,
+          "expected": "签到",
+          "auto": false,
+          "reached": true
+        },
+        {
+          "start": 13,
+          "end": 15,
+          "expected": "充值",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 2,
+      "reachable": true,
+      "extra": [],
+      "final_text": "签到奖励怎么领，VIP8要充值多少钱？",
+      "route_input": "签到奖励怎么领，VIP8要充值多少钱？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "clarify",
+        "error": null
+      }
+    },
+    {
+      "id": "W12",
+      "raw": "VIP每日任务要冲置多少钱才能从头开始？",
+      "position_options": [
+        {
+          "start": 8,
+          "end": 10,
+          "option": "充值",
+          "target_start": null
+        },
+        {
+          "start": 8,
+          "end": 10,
+          "option": "重置",
+          "target_start": 8
+        }
+      ],
+      "targets": [
+        {
+          "start": 8,
+          "end": 10,
+          "expected": "重置",
+          "auto": false,
+          "reached": true
+        }
+      ],
+      "correct": 1,
+      "reachable": true,
+      "extra": [
+        [
+          8,
+          10,
+          "充值"
+        ]
+      ],
+      "final_text": "VIP每日任务要重置多少钱才能从头开始？",
+      "route_input": "VIP每日任务要重置多少钱才能从头开始？",
+      "retrieval": [
+        "查询VIP每日任务重置所需金额（即从头开始所需的花费）\n范围：VIP每日任务重置机制中的重置费用\n查询VIP每日任务重置所需金额，即从头开始所需的花费"
+      ],
+      "review_retrieval": [
+        [
+          "查询VIP每日任务重置所需金额（即从头开始所需的花费）\n范围：VIP每日任务重置机制中的重置费用",
+          "查询VIP每日任务重置所需金额，即从头开始所需的花费"
+        ]
+      ],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "answered",
+        "error": null
+      }
+    },
+    {
+      "id": "W13",
+      "raw": "VIP体验卷怎么领，领取的坐驾怎么装备？",
+      "position_options": [
+        {
+          "start": 0,
+          "end": 6,
+          "option": "VIP体验券",
+          "target_start": 0
+        },
+        {
+          "start": 13,
+          "end": 15,
+          "option": "坐骑",
+          "target_start": null
+        }
+      ],
+      "targets": [
+        {
+          "start": 13,
+          "end": 15,
+          "expected": "座驾",
+          "auto": false,
+          "reached": false
+        },
+        {
+          "start": 0,
+          "end": 6,
+          "expected": "VIP体验券",
+          "auto": true,
+          "reached": true
+        }
+      ],
+      "correct": 0,
+      "reachable": false,
+      "extra": [
+        [
+          13,
+          15,
+          "坐骑"
+        ]
+      ],
+      "final_text": "VIP体验券怎么领，领取的坐驾怎么装备？",
+      "route_input": "VIP体验券怎么领，领取的坐驾怎么装备？",
+      "retrieval": [],
+      "review_retrieval": [],
+      "terminal": {
+        "status": "completed",
+        "route": "knowledge_query",
+        "branch": "clarify",
+        "error": null
+      }
+    }
+  ]
+}

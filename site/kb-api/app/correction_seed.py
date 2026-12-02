@@ -22,6 +22,9 @@ def first_draft():
         ('first-charge', '首充', 'recharge', 'recharge.logic-first', []),
         ('first-withdrawal', '首提', 'payout', 'payout.logic-apply', []),
         ('noble', '贵族', 'vip', 'vip.scope', []),
+        ('pretty-number', '靓号', 'mall', 'mall.logic-id', []),
+        ('mic-seat', '麦位', 'room', 'room.logic-mic', []),
+        ('task-reset', '重置', 'checkin-task', 'checkin-task.logic-task', []),
     ]
     for key,text,feature,section,sounds in entries:
         source=f'prd/design/{feature}/brief/current.md#{section}'
@@ -38,6 +41,15 @@ def first_draft():
     rules.append(dict(rule_id='vip-coupon-form',target='vip-coupon',form='VIP体验卷',strategy='exact',
                       action='auto',source=COUPON,reviewed=False,positives=['VIP体验卷怎么领'],
                       negatives=['找出含『VIP体验卷』的原文']))
+    for key, form, requires, excludes, positive, negative in [
+        ('pretty-number', '亮号', ['领到', '启用'], [], '领到的亮号如何启用', '亮号指示灯在哪里'),
+        ('mic-seat', '麦为', ['房主', '锁'], ['麦为什么','麦为何','麦为了'], '房主能锁麦为吗', '这个小麦为什么变色'),
+        ('task-reset', '冲置', ['每日任务', '从头开始'], [], '每日任务冲置后会从头开始吗', 'VIP要冲置多少钱'),
+    ]:
+        source = next(term['source'] for term in terms if term['term_id'] == key)
+        rules.append(dict(rule_id=key+'-typo', target=key, form=form, requires=requires, excludes=excludes,
+                          action='suggest', strategy='exact', source=source,
+                          positives=[positive], negatives=[negative]))
     return Vocabulary(terms=terms,rules=rules)
 
 

@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 from functools import lru_cache
+from difflib import SequenceMatcher
 import re
 import unicodedata
 
 from pypinyin import lazy_pinyin, Style
 
-CLAUSE = re.compile(r'[^，,。！？!?；;\n]+')
+CLAUSE = re.compile(r'(?:[^，,。！？!?；;\n]|(?<=\d),(?=\d{3}(?!\d)))+')
 PROTECTED = re.compile(r'```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|『[^』]*[』]|「[^」]*」|“[^”]*”|"[^"\n]*"|'
                        r'(?<![\w-])[A-Za-z]+[-_][A-Za-z0-9_-]+|[a-z]+[-_][a-z0-9_-]+|'
                        r'\d+(?:\.\d+)?(?:美金|美元|元|级|%|％)?', re.I)
@@ -16,16 +17,20 @@ LITERAL = re.compile(r'逐字|原样查找|含.{0,15}原文|不是|不要改|并
 CONTINUATION = re.compile(r'^\s*(?:那|这个|刚才|上一题|接着)')
 
 # For the B → 金币 alias the amount and its financial meaning must belong to this occurrence.
-QUANTITY = r'(?:多少|几|[0-9]+(?:\.[0-9]+)?|[一二两三四五六七八九十百千万亿]+)\s*[万亿]?\s*个?\s*'
+QUANTITY = r'(?:多少|几|[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?|[一二两三四五六七八九十百千万亿]+)\s*[万亿]?\s*个?\s*'
 COIN_AMOUNT = re.compile(
     r'(?:充值|冲值|充|冲|转账|转入|转出|转|消费|花费|花|支付|扣除|扣|到账|入账|余额|'
     r'换取|兑换|换|赠送|送出|送|获得|能拿|能领|奖励|退回|返还|售价|价值|还剩|'
+    r'(?:钱包|账户)(?:里|中)?(?:现在)?(?:一共|总共)有|金币钱包转给(?:好友|朋友)|'
     r'(?:钱包|账户|礼物|道具|商品|商城)(?:里|中)?(?:有|还有|剩|剩余|值|卖|要|需要)?)'
     r'\s*(?:了|过|到|回|为|是|还有|需要)?\s*' + QUANTITY + r'$')
 AMOUNT_AT_END = re.compile(r'(?<![a-z0-9_-])' + QUANTITY + r'$')
 COIN_USAGE = re.compile(r'^\s*(?:可以|可|能)?(?:兑换|换成|换多少|买到|购买|用来送礼)')
 NON_COIN_SUFFIX = re.compile(r'^\s*(?:[a-z0-9_-]|用户|账号|账户|套餐|方案|型|类|端|组|站|股|字节|流量|空间|内存|美元|美金|人民币)')
 DATA_AMOUNT = re.compile(r'(?:内存|文件|流量|字节|磁盘|容量|存储|带宽|数据包)[^，。]{0,8}$')
+BYTE_QUANTITY = re.compile(r'(?:内存|缓存|字节|文件大小|带宽|下载速度|上传速度)'
+                           r'\s*(?:为|是|有|剩余|还剩|还有|大小为)?\s*' + QUANTITY + r'$')
+NON_COIN_UNIT = re.compile(r'^\s*(?:/\s*(?:s\b|秒)|\(\s*十亿美元\s*\))')
 
 
 def coin_unit_at(clause, start, end):
@@ -39,6 +44,29 @@ def fold(text):
     # Width conversion is one code point to one code point, including full-width ASCII letters.
     return ''.join((chr(ord(c)-65248) if '！' <= c <= '～' else ' ' if c == '　' else c)
                    for c in text).translate(str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'))
+
+
+# Including tokens in the result catches insertion at the boundary of a protected amount.
+CONDITION = re.compile(r'vip\s*\d+|\d+(?:\.\d+)?(?:美金|美元|元|级|%|％)?|'
+                       r'[零〇一二两三四五六七八九十百千万亿]+(?:级|元|美元|美金|金币)|美元|美金|人民币|欧元|元钱|大于|小于|高于|低于|多于|少于|超过|至少|至多|'
+                       r'不等于|等于|不超过|没有|不要|并非|不是|不|无|[<>≤≥≠]', re.I)
+
+
+def edits(original, value):
+    return [(a, b, c, d) for tag, a, b, c, d in SequenceMatcher(None, original, value, autojunk=False).get_opcodes()
+            if tag != 'equal']
+
+
+def permitted(raw, start, end, value, protected, semantic):
+    if semantic:
+        return not any(left < end and start < right for left, right in protected)
+    changed = raw[:start] + value + raw[end:]
+    if CONDITION.findall(fold(raw)) != CONDITION.findall(fold(changed)):
+        return False
+    for a, b, _, _ in edits(raw[start:end], value):
+        if any(start + a < right and left < start + b for left, right in protected):
+            return False
+    return True
 
 
 def is_coin_alias(rule, term):
@@ -84,7 +112,7 @@ def recent_reference(clause, conversation_id, history, objects):
     return None
 
 
-def match(raw, vocabulary, *, conversation_id=None, history=()):
+def scan(raw, vocabulary, *, conversation_id=None, history=()):
     normalized = fold(raw)
     protected = [m.span() for m in PROTECTED.finditer(normalized)]
     terms = {t['term_id']: t for t in vocabulary['terms'] if t['enabled']}
@@ -105,6 +133,8 @@ def match(raw, vocabulary, *, conversation_id=None, history=()):
         base = clause_match.start()
         ref = recent_reference(clause, conversation_id, history, params['objects'])
         literal = LITERAL.search(clause)
+        if literal:
+            protected.append(clause_match.span())
         def protected_at(start, end):
             return literal or any(start < right and end > left for left, right in protected)
 
@@ -123,10 +153,17 @@ def match(raw, vocabulary, *, conversation_id=None, history=()):
                 action = rule['action']
                 reason = '符合词形及适用条件'
                 if coin_alias:
+                    before, after = clause[:hit.start()], clause[hit.end():]
+                    if BYTE_QUANTITY.search(before) or (AMOUNT_AT_END.search(before) and NON_COIN_UNIT.match(after)):
+                        # Protect this occurrence from both sources, including a mistaken model suggestion.
+                        protected.append((start, end))
+                        continue
                     if excluded or protected_at(start, end) or not coin_unit_at(clause, hit.start(), hit.end()):
                         continue
                     action, reason = 'keep', '此处 B 表示平台货币数量，问答按金币理解'
-                elif rule['strategy'] in ('protect', 'alias') or excluded or protected_at(start, end):
+                elif rule['strategy'] in ('protect', 'alias') or excluded or literal or (
+                        protected_at(start, end) and not permitted(raw,start,end,term['text'],protected,False)
+                ):
                     action, reason = 'keep', '原文保护、合法表达或已命中排除条件'
                 elif action == 'auto' and not (rule['reviewed'] and rule['strategy'] == 'exact'
                                                and rule['source'] and rule['positives'] and rule['negatives']):
@@ -169,6 +206,15 @@ def match(raw, vocabulary, *, conversation_id=None, history=()):
                 if score >= params['threshold']:
                     add(start,end,'suggest','fuzzy','产品名受限编辑距离为一',term,score=score)
 
+    for loc, items in hits.items():
+        if any(h['action'] == 'keep' and not h.get('query_alias') for h in items):
+            protected.append(loc)
+    return hits, protected, references
+
+
+def match(raw, vocabulary, *, conversation_id=None, history=()):
+    # Administrative trials report original rule actions, including historical coin aliases.
+    hits, _, references = scan(raw, vocabulary, conversation_id=conversation_id, history=history)
     spans = []
     # Group intersecting ranges; adjacent matches remain independent. Never rescan replacements.
     groups = []
@@ -195,7 +241,7 @@ def match(raw, vocabulary, *, conversation_id=None, history=()):
         else:
             action, reason = 'auto', ranked[0]['reason']
         spans.append(dict(start_cp=start,end_cp=end,original=raw[start:end],action=action,reason=reason,
-                          candidates=[] if action=='keep' else choices[:3], matches=ranked))
+                          candidates=[] if action=='keep' else choices, matches=ranked))
         if len(group) == 1 and all(h.get('query_alias') == ranked[0]['text'] for h in ranked):
             spans[-1]['query_alias'] = ranked[0]['text']
     preview = raw

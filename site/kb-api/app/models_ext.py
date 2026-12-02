@@ -133,23 +133,28 @@ class ModelClients:
         finally:
             await source.aclose()
 
-    async def _chat(self, messages: list[dict], temperature: float, stream: bool) -> str:
+    async def correction(self, messages: list[dict]) -> str:
+        if not settings.DEEPSEEK_API_KEY:
+            raise ModelError("missing_key", "未配置纠错模型")
+        return await self._chat(messages, temperature=0, stream=False, retry_compat=False)
+
+    async def _chat(self, messages: list[dict], temperature: float, stream: bool, *, retry_compat=True) -> str:
         url = f"{settings.DEEPSEEK_BASE}/chat/completions"
         headers = {"Authorization": f"Bearer {settings.DEEPSEEK_API_KEY}", "Content-Type": "application/json"}
         payload = {"model": settings.LLM_MODEL, "messages": messages, "temperature": temperature,
                    "stream": False, "thinking": {"type": "disabled"}}
         # Preserve the existing single thinking-compatibility fallback.
-        for number in range(2):
+        for number in range(2 if retry_compat else 1):
             attempt = Attempt(url, payload['model'], False)
             state, error = 'failed', None
             try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(90.0 if retry_compat else 12.0, connect=5.0 if not retry_compat else 10.0)) as client:
                     resp = await client.post(url, headers=headers, json=payload)
                 attempt.response(resp)
                 try: data = resp.json()
                 except ValueError: data = {}
                 attempt.data(data)
-                if resp.status_code == 400 and number == 0:
+                if retry_compat and resp.status_code == 400 and number == 0:
                     error = 'llm_fail'
                     payload.pop('thinking', None)
                     continue

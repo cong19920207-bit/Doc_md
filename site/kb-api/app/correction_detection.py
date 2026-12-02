@@ -12,7 +12,9 @@ from tempfile import NamedTemporaryFile
 
 from pydantic import ValidationError
 from .correction_lexicon import Vocabulary
-from .correction_match import match
+from . import correction_model
+from .correction_match import scan
+from .correction_merge import merge
 from .correction_release import active
 from .correction_settings import item
 
@@ -73,10 +75,12 @@ def detect(lexicon, raw, *, conversation_id=None, history=()):
             state='fallback'
         except (OSError,KeyError,ValueError,TypeError):
             return dict(empty,detection={'mode':'unavailable','release_id':None,'outcome':'unavailable'})
-    result=match(raw,snap['vocabulary'],conversation_id=conversation_id,history=history)
+    model_state, proposals = correction_model.inspect(raw)
+    scanned = scan(raw, snap['vocabulary'], conversation_id=conversation_id, history=history)
+    result = merge(raw, proposals, scanned)
     if state=='active':
         remember(backup,snap)
     actions={s['action'] for s in result['spans']}
     outcome='suggestions' if 'suggest' in actions else 'auto' if 'auto' in actions else 'no_suggestion'
     return dict(result,detection={'mode':state,'release_id':snap['release_id'],'rev':snap['rev'],'outcome':outcome,
-                                 'history_refs':result['history_refs']})
+                                 'version':2,'model':model_state,'history_refs':result['history_refs']})
